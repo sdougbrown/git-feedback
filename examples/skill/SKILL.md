@@ -95,6 +95,12 @@ monitoring is still needed. A harness that can inspect only process exit codes
 cannot distinguish a batch from a timeout: both exit 0. Use the legacy
 `wait --exit-on-events` path for that harness instead.
 
+A harness that runs long-lived feed processes (poo command feeds) uses
+`git-feedback feed <URL>` instead of `watch`: the cursor is managed in the
+store, and each delivered batch arrives as one JSON feed message on stdout.
+See the harness's feed manifest — the shipped poo manifest lives in
+`examples/poo/feeds.json`.
+
 | `status` | Action |
 |---|---|
 | `events` | Inspect every event. Use `show --event <ID>` for its object as recorded in that event's snapshot; `not_observed` and target events have no object. Recheck fixes when the head changes. Record actual findings and deferred work before saving `next_cursor`. |

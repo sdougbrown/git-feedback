@@ -98,6 +98,7 @@ func TestRefuseUpgradeWithoutDataVersionTable(t *testing.T) {
 		`ALTER TABLE events DROP COLUMN author`,
 		`ALTER TABLE objects DROP COLUMN author`,
 		`DROP INDEX snapshots_stream_idx`,
+		`DROP TABLE feed_states`,
 		`UPDATE schema_version SET version = 2`,
 		`DROP TABLE data_version`,
 	} {

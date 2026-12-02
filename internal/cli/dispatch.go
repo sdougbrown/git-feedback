@@ -149,6 +149,21 @@ func buildCommands() []*clicontract.Command {
 			Stream: streamWatch,
 		},
 		{
+			Name:        "feed",
+			Short:       "stream feed messages with a self-managed cursor",
+			Positionals: []clicontract.Positional{{Name: "URL", Required: true}},
+			Flags: []clicontract.Flag{
+				{Name: "after", Kind: clicontract.String, Usage: "replay from this watch cursor without touching stored feed state"},
+				{Name: "debounce", Kind: clicontract.String, Usage: "quiet period that coalesces bursts into one message (default 2s; 0 delivers immediately)"},
+				{Name: "limit", Kind: clicontract.String, Usage: "maximum events per batch (1-200)", Default: strconv.Itoa(store.DefaultInboxLimit)},
+				{Name: "timeout", Kind: clicontract.String, Usage: "maximum feed duration; omit to run until stopped"},
+				{Name: "include-self", Kind: clicontract.Bool, Usage: "include events authored by the stream's own account (excluded by default)"},
+				{Name: "skip-empty-reviews", Kind: clicontract.Bool, Usage: "skip empty review containers"},
+				{Name: "skip-head-changed", Kind: clicontract.Bool, Usage: "skip head-change events"},
+			},
+			Stream: streamFeed,
+		},
+		{
 			Name:        "wait",
 			Short:       "block until new events arrive or --timeout elapses (bounded polling)",
 			Positionals: []clicontract.Positional{{Name: "URL", Required: true}},

@@ -19,7 +19,8 @@ Targets:
 
 Contract:
   Every subcommand writes a JSON envelope with a "status" field to stdout;
-  continuous watch writes one per line. Diagnostics go to stderr. Operational errors exit 1, usage errors
+  continuous watch and feed write one record per line. Diagnostics go to stderr.
+  Operational errors exit 1, usage errors
   exit 2. Registry and harness callers should key on "status", not the exit
   code. The one exception is opt-in and wait-only: --exit-on-events exits 3
   when it delivers events and 4 when a pinned head moved, so a process
@@ -30,6 +31,11 @@ Contract:
 inbox, wait, and watch exclude events authored by the stream's own account by
 default. --include-self opts back in; the legacy --exclude-self spelling is
 accepted as a no-op and reports a deprecation notice on stderr.
+
+feed writes one JSON object per line — {"text": "..."} — as a harness feed
+protocol, not an envelope. It manages its watch cursor in the store and
+coalesces bursts through a debounce window; --after replays without
+touching the stored position.
 `
 
 // StoreUsage is the store command's long help. The store is a disposable

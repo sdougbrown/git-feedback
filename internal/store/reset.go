@@ -12,7 +12,7 @@ import (
 // deleted last and directly by target ID.
 var resetTables = []string{
 	"acks", "events", "observations", "revisions",
-	"objects", "attempts", "schedule", "snapshots",
+	"objects", "attempts", "schedule", "snapshots", "feed_states",
 }
 
 // Exists reports whether any of the store's database files (the main
