@@ -20,8 +20,8 @@ import (
 // flurry of wake-ups at the harness.
 const feedDefaultDebounce = 2 * time.Second
 
-// feedMaxDwell caps how long one delivery may be postponed by the quiet
-// window: a target that never goes quiet still delivers at this pace.
+// feedMaxDwell caps how long the quiet window postpones one delivery. A
+// target that never goes quiet still delivers at this pace.
 const feedMaxDwell = 30 * time.Second
 
 // feedMaxSummarizedEvents caps the per-event lines of one feed message;
@@ -29,8 +29,8 @@ const feedMaxDwell = 30 * time.Second
 const feedMaxSummarizedEvents = 10
 
 // feedMessageLimit bounds one feed message's size well under the 1 MiB
-// per-line cap a poo command feed enforces, so an oversized summary is
-// truncated by the feed and never a protocol fault.
+// per-line cap a poo command feed enforces. An oversized summary is
+// truncated by the feed, never a protocol fault.
 const feedMessageLimit = 64 * 1024
 
 // feedEvent is one delivered event rendered inside a feed message.
@@ -44,9 +44,9 @@ type feedEvent struct {
 	headAfter  string
 }
 
-// feedLine renders one event as a short human-readable line: the event ID
-// to show or ack with, what happened, who authored it, and where to read
-// it.
+// feedLine renders one event as a short human-readable line. The line
+// carries the event ID to show or ack with, what happened, who authored
+// it, and where to read it.
 func (e feedEvent) line() string {
 	var b strings.Builder
 	b.WriteString(e.id)
@@ -68,9 +68,9 @@ func (e feedEvent) line() string {
 	return b.String()
 }
 
-// feedMessageText renders one delivery as the text of a feed message: a
-// count line, one line per event up to the cap, and a trailing line when
-// events were left out.
+// feedMessageText renders one delivery as the text of a feed message. The
+// text carries a count line, one line per event up to the cap, and a
+// trailing line when events were left out.
 func feedMessageText(target forge.Target, events []store.Event, hasMore bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "git-feedback: %d new feedback event(s) on %s", len(events), target.URL)
@@ -174,14 +174,14 @@ func feedPersist(inv Invocation, clk clock.Clock, targetID, account, cursor stri
 	return nil
 }
 
-// streamFeed runs the feed command: it reconciles the target on the shared
-// engine cadence and writes one poo command-feed JSON line per delivery,
-// coalescing bursts through the debounce quiet window. The cursor is
-// managed here: resume mode advances the stored position after each
-// delivery, so a restarted feed resumes where it stopped; replay mode
-// (--after) leaves stored state untouched. Stdout carries feed protocol,
-// not envelopes; the envelope contract applies only to the fatal-error
-// line.
+// streamFeed runs the feed command. It reconciles the target on the
+// shared engine cadence and writes one poo command-feed JSON line per
+// delivery, coalescing bursts through the debounce quiet window. The
+// cursor is managed here. Resume mode advances the stored position after
+// each delivery, so a restarted feed resumes where it stopped. Replay
+// mode (--after) leaves stored state untouched. Stdout carries feed
+// protocol, not envelopes; the envelope contract applies only to the
+// fatal-error line.
 func streamFeed(ctx context.Context, inv Invocation, stdout, _ io.Writer) (any, error) {
 	target, err := parseTarget(inv)
 	if err != nil {
@@ -211,13 +211,13 @@ func streamFeed(ctx context.Context, inv Invocation, stdout, _ io.Writer) (any, 
 	}
 	eng.OpenStore = func(busy time.Duration) (*store.Store, error) { return openHookedStore(inv, clk, busy) }
 
-	// The loop alternates between unbounded waits, which block on the
-	// engine cadence until events arrive, and waits bounded by the
-	// debounce window while a delivery is pending. Events landing inside
-	// the window join the batch and re-arm it; a window that expires
-	// delivers the whole batch as one message. A batch older than
-	// feedMaxDwell delivers without waiting for quiet, so a target that
-	// never goes quiet still delivers at a steady pace.
+	// The loop alternates between two wait shapes. With no batch pending,
+	// the wait blocks on the engine cadence until events arrive. With a
+	// batch pending, the wait is bounded by the debounce window. Events
+	// landing inside the window join the batch and re-arm it. A window
+	// that expires delivers the whole batch as one message. A batch older
+	// than feedMaxDwell delivers without waiting for quiet, so a target
+	// that never goes quiet still delivers at a steady pace.
 	var (
 		batch    []store.Event
 		hasMore  bool
