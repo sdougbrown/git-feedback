@@ -123,23 +123,11 @@ func feedStart(ctx context.Context, inv Invocation, target forge.Target, account
 	}
 	defer st.Close()
 	if account == "" {
-		accounts, err := st.AccountsForTarget(ctx, target.ID)
+		// The shared resolution rule: explicit flag, or the stored
+		// stream's only account, never a guess.
+		_, account, err = resolveLocal(ctx, st, inv)
 		if err != nil {
-			return "", "", false, mapStoreError(err)
-		}
-		switch len(accounts) {
-		case 1:
-			account = accounts[0]
-		case 0:
-			return "", "", false, &statusError{
-				code:    "unknown_stream",
-				message: fmt.Sprintf("no initialized stream for %s; run reconcile first", target.ID),
-			}
-		default:
-			return "", "", false, &statusError{
-				code:    "ambiguous_account",
-				message: fmt.Sprintf("multiple stored accounts (%s) for %s; pass --account", strings.Join(accounts, ", "), target.ID),
-			}
+			return "", "", false, err
 		}
 	}
 	cursor, _, err = st.FeedState(ctx, target.ID, account)
