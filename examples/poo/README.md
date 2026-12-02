@@ -12,6 +12,10 @@ so a durable session resumes where it stopped across restarts.
 - **`scope.url`** — the pull request or issue URL to follow. The scope
   pattern accepts PR (`/pull/N`) and issue (`/issues/N`) URLs only. Subscribe
   with `subscribe_feed {"feed": "git-feedback", "scope": {"url": "<URL>"}}`.
+- **`GIT_FEEDBACK_URL: scope:url`** — poo resolves scope values only
+  through env references (the command argv is passed through literally), so
+  the subscribed URL reaches the CLI as an environment variable and the
+  command expands it into the required positional.
 - **`--include-self`** — the feed delivers events the stream's own account
   authored instead of silently dropping them. This is deliberate: poo's
   question filter is sender-aware (`from` + text), so the harness — not the

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +37,9 @@ func runFeed(t *testing.T, env []string, dir string, flags ...string) string {
 	return out.String()
 }
 
-// feedLines splits one feed run's stdout into its protocol records.
+// feedLines splits one feed run's stdout into its protocol records. Any
+// stdout byte that is not part of a JSON record fails the test: the feed's
+// stdout must stay protocol-clean.
 func feedLines(t *testing.T, stdout string) []map[string]any {
 	t.Helper()
 	var lines []map[string]any
@@ -44,7 +47,10 @@ func feedLines(t *testing.T, stdout string) []map[string]any {
 	for {
 		var m map[string]any
 		if err := dec.Decode(&m); err != nil {
-			break
+			if err == io.EOF {
+				break
+			}
+			t.Fatalf("feed stdout is not clean protocol records: %v (stdout=%q)", err, stdout)
 		}
 		lines = append(lines, m)
 	}
@@ -73,6 +79,16 @@ func feedMessageEvents(t *testing.T, m map[string]any) int {
 // assertions count what they mean to count.
 func publishThreadDelta(t *testing.T, env []string, dir, author string) {
 	t.Helper()
+	publishThreadComment(t, env, dir, "TC2", 2, "a fresh reply", author)
+}
+
+// publishThreadComment exports the stream's current snapshot through the
+// snapshot command, appends one new comment to the seeded thread, and
+// republishes it under the same head. The delta is exactly one thread
+// revision — no head_changed or not_observed side events — so feed
+// assertions count what they mean to count.
+func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64, body, author string) {
+	t.Helper()
 	baseline := runOK(t, env, 60*time.Second, append([]string{"baseline", testURL, "--json"}, stateArg(dir)...)...)
 	var sum struct {
 		ID string `json:"id"`
@@ -82,7 +98,7 @@ func publishThreadDelta(t *testing.T, env []string, dir, author string) {
 	}
 	out := filepath.Join(t.TempDir(), "snapshot.json")
 	runOK(t, env, 60*time.Second, "snapshot", testURL, "--snapshot", sum.ID, "--output", out, "--json", "--state-dir", dir)
-	body, err := os.ReadFile(out)
+	bodyBytes, err := os.ReadFile(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,12 +109,12 @@ func publishThreadDelta(t *testing.T, env []string, dir, author string) {
 		Reviews  []forge.Review  `json:"reviews"`
 		Comments []forge.Comment `json:"comments"`
 	}
-	if err := json.Unmarshal(body, &export); err != nil {
+	if err := json.Unmarshal(bodyBytes, &export); err != nil {
 		t.Fatal(err)
 	}
 	export.Threads[0].Comments = append(export.Threads[0].Comments, forge.ThreadComment{
-		ID: "TC2", DatabaseID: 2, URL: testURL + "#discussion_r2",
-		Author: author, Body: "a fresh reply", CreatedAt: time.Now().UTC(),
+		ID: id, DatabaseID: dbid, URL: testURL + "#discussion_" + id,
+		Author: author, Body: body, CreatedAt: time.Now().UTC(),
 	})
 	target, err := github.ParseTarget(testURL)
 	if err != nil {
@@ -120,6 +136,34 @@ func publishThreadDelta(t *testing.T, env []string, dir, author string) {
 		},
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestFeedBurstCoalescesIntoOneMessage: a burst of events is coalesced
+// into one delivered message — the debounce behavior docs/contract.md pins
+// as the feed's headline delivery promise to a harness.
+func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
+	stub := newStub(t)
+	env := feedEnv(fakeGHPath(t), stub.srv.URL)
+	dir := testState(t)
+	seedPublished(t, env, dir)
+
+	// Initialize the stored cursor at the baseline so the run below
+	// delivers only new activity.
+	runOK(t, env, 60*time.Second, append([]string{"feed", testURL, "--timeout", "1s"}, stateArg(dir)...)...)
+
+	// A burst: two thread revisions land back-to-back, so both are
+	// pending within one debounce window.
+	publishThreadComment(t, env, dir, "TC2", 2, "a first reply", "rev")
+	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "rev")
+
+	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms")
+	lines := feedLines(t, out)
+	if len(lines) != 1 {
+		t.Fatalf("a two-event burst delivered %d messages, want one coalesced message: %s", len(lines), out)
+	}
+	if n := feedMessageEvents(t, lines[0]); n != 2 {
+		t.Fatalf("the coalesced message reports %d events, want 2: %s", n, out)
 	}
 }
 
