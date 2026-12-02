@@ -167,6 +167,64 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 	}
 }
 
+// TestFeedSecondArrivalReArmsWindow: an arrival landing inside the
+// debounce window of a pending batch re-arms the window instead of
+// delivering, so two separate arrivals collapse into one message. This is
+// the re-arm half of the coalescing contract; the burst test above covers
+// one backlog page.
+func TestFeedSecondArrivalReArmsWindow(t *testing.T) {
+	stub := newStub(t)
+	env := feedEnv(fakeGHPath(t), stub.srv.URL)
+	dir := testState(t)
+	seedPublished(t, env, dir)
+
+	// Initialize the stored cursor at the baseline so the run below
+	// delivers only new activity.
+	runOK(t, env, 60*time.Second, append([]string{"feed", testURL, "--timeout", "1s"}, stateArg(dir)...)...)
+
+	feedCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	feedBin := filepath.Join(repoRoot, "bin", "git-feedback-test")
+	feedArgs := append([]string{
+		"feed", testURL, "--timeout", "8s", "--debounce", "1500ms",
+	}, stateArg(dir)...)
+	feedCmd := exec.CommandContext(feedCtx, feedBin, feedArgs...)
+	feedCmd.Env = env
+	feedOut, err := feedCmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := feedCmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(feedOut)
+
+	// The first revision arrives and opens a 1.5s window. The second — a
+	// distinct comment — lands inside that window (the stub's collection
+	// cadence is 100ms in this test's environment), so the delivery must
+	// wait for quiet and carry both revisions as one message.
+	publishThreadDelta(t, env, dir, "rev")
+	time.Sleep(600 * time.Millisecond)
+	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "rev")
+
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatalf("feed delivered no message: %v", err)
+	}
+	var msg map[string]any
+	if err := json.Unmarshal([]byte(line), &msg); err != nil {
+		t.Fatalf("feed line is not one JSON object: %v (%q)", err, line)
+	}
+	if n := feedMessageEvents(t, msg); n != 2 {
+		t.Fatalf("the re-armed window delivered %d events, want both in one message: %q", n, line)
+	}
+
+	// The bounded feed exits 0 after its timeout flush.
+	if err := feedCmd.Wait(); err != nil {
+		t.Fatalf("feed run failed: %v", err)
+	}
+}
+
 // feedEnv adds the test cadence override: the feed's polling cycle runs
 // at the overridden min interval instead of the pinned 60s.
 func feedEnv(fakeGH, apiURL string) []string {
