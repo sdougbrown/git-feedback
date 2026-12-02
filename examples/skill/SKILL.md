@@ -97,9 +97,9 @@ monitoring is still needed. A harness that can inspect only process exit codes
 cannot distinguish a batch from a timeout: both exit 0. Use the legacy
 `wait --exit-on-events` path for that harness instead.
 
-A harness that runs long-lived processes (poo command feeds, Claude Code's
-Monitor tool) uses `git-feedback feed <URL>` instead of repeated watches. See
-"Harness feeds" below.
+On 0.9.0 or later, a harness that runs long-lived processes (poo command
+feeds, Claude Code's Monitor tool) uses `git-feedback feed <URL>` instead of
+repeated watches. See "Harness feeds" below.
 
 | `status` | Action |
 |---|---|
@@ -136,23 +136,28 @@ per target and account. It advances that position after each delivery and
 resumes from it on restart.
 
 Each delivered batch is one stdout line, `{"text": "..."}`. The text gives the
-event count, then one line per event with its ID, kind, author, and object URL.
-The `--debounce` window (default 2s) coalesces a burst into one line.
+event count, then up to 10 event lines with each event's ID, kind, author, and
+object URL. A larger batch ends with `… and N more`, which names no IDs. The
+`--debounce` window (default 2s) coalesces a burst into one line.
 
 Rules for every harness:
 
-- **One feed per target.** Two feeds on the same target and account share the
-  stored position and split the deliveries between them.
+- **One feed per target.** Two feeds on the same target and account each
+  deliver every event, and whichever writes last sets the restart position.
 - **Do not use `--after` for a live feed.** `--after` replays from an explicit
   cursor without saving the position. Feed messages carry no cursor, so a
   restarted feed cannot resume.
-- **The target needs a stream.** On a target never collected, the feed exits 1
-  with `no initialized stream … run reconcile first`. Run `reconcile <URL>`
-  once. The first feed run starts at the stream's baseline and skips earlier
-  events. Use the cursor path's first pass to read the current state.
+- **Reconcile, arm the feed, then run the first pass.** On a target never
+  collected, the feed exits 1 with `no initialized stream … run reconcile
+  first`. The first feed run starts at the stream's newest event and skips
+  earlier ones. Run the cursor path's first pass after the feed starts, so its
+  snapshot covers everything the feed skipped. Event IDs identify overlap.
 - **The feed's position is not an ack.** There is nothing to acknowledge and no
   cursor file to keep. Handle a delivery as a pass read: `show --event <ID>`
-  for each object, record findings, then act.
+  for each listed event, record findings, then act.
+- **`… and N more` means the feed already advanced past unlisted events.** No
+  restart delivers them again. Reconcile and export a new snapshot (the cursor
+  path's first pass) to read the current state.
 
 ### poo command feeds
 
@@ -184,12 +189,13 @@ git-feedback feed <URL> --timeout 29m --skip-empty-reviews --skip-head-changed 2
   `| jq -r .text` hides the feed's exit code.
 - Leave `--include-self` off. Monitor has no sender-aware filter, so the CLI's
   default self filter is the one you want.
-- Re-arm with the same command when the monitor expires or the feed exits 0. On
-  a nonzero exit, read the error line. Stop on auth, not-found, or
-  account-mismatch errors.
-- Each re-arm costs a turn every 30 minutes. For a target expected to sit quiet
-  for hours, a background `wait --timeout 8h` wakes the agent once instead. Do
-  not run a feed and a `wait` on the same target.
+- `--skip-head-changed` keeps your own pushes from waking you, but a reviewer's
+  push without a comment also stays silent. Drop the flag when nothing else in
+  the workflow tracks head movement.
+- While monitoring is still needed, re-arm with the same command when the
+  monitor expires or the feed exits 0. On a nonzero exit, read the error line.
+  Stop on auth, not-found, or account-mismatch errors.
+- Each re-arm costs a turn every 30 minutes, even when nothing arrived.
 
 ## Legacy inbox/ack path: 0.5.0 through 0.7.x
 
