@@ -240,6 +240,13 @@ func (s *ghStub) nextHead() string {
 	return s.heads[len(s.heads)-1]
 }
 
+// setThreads swaps the review-threads page served by the next collection.
+func (s *ghStub) setThreads(body string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.threads = body
+}
+
 // setComments swaps the issue-comment page served by the next collection.
 func (s *ghStub) setComments(body string) {
 	s.mu.Lock()

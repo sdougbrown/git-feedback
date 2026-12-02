@@ -7,7 +7,7 @@ modes side by side. It is the reference for harnesses that drive
 
 ## Result contract
 
-Every subcommand except continuous `watch` writes exactly one JSON value to stdout. Continuous `watch` writes one envelope per line. The other exceptions, all
+Every subcommand except continuous `watch` and `feed` writes exactly one JSON value to stdout. Continuous `watch` writes one envelope per line; `feed` writes feed-protocol records (see "Feed command"). The other exceptions, all
 plain JSON or text on stdout with exit 0: `--help` — on the top level (or
 `help`), on the store command, and on every subcommand (`reconcile --help`,
 `wait --help`, `store reset --help`, …); the root `--version` flag; the
@@ -21,7 +21,7 @@ lines to stdout and exits 0. Go types live in
 ```json
 {
   "schema": "git-feedback/v1",
-  "command": "reconcile|snapshot|inbox|show|ack|wait|baseline|watch|store",
+  "command": "reconcile|snapshot|inbox|show|ack|wait|baseline|watch|feed|store",
   "status": "updated|unchanged|deferred|busy|head_changed|ok|events|timeout|error",
   "target": {"id": "", "url": "", "forge": "", "host": "", "repo": "", "number": 0},
   "account": "<login>|null",
@@ -132,6 +132,47 @@ out. `--stop-on-events` returns one envelope after the first event batch;
 emitted cursor, or the input cursor if no batch was emitted. Errors retain the standard envelope and exit code; a terminating
 signal stops the process. Cursor progress is not a delivery receipt or triage
 state. Retain the cursor only after preserving any work required to resume.
+
+## Feed command
+
+`feed <URL>` is a long-running stream command for harness feed integrations
+(poo command feeds in particular). It reconciles the target on the shared
+engine cadence — the same store, rate gates, and schedule as `wait` — and
+writes one JSON object per delivered batch to stdout:
+
+```json
+{"text": "git-feedback: 1 new feedback event(s) on https://github.com/owner/name/pull/7\ne4 revision thread by rev https://github.com/owner/name/pull/7"}
+```
+
+- **Output is feed protocol, not envelopes.** Each line is one JSON object
+  with a `text` field; the consumer harness reads them as feed messages.
+  The per-event lines name the event ID (for `show`/`inbox`), the kind,
+  the author, and the object URL. Messages are capped well under any
+  per-line protocol limit. Diagnostics and the fatal-error envelope go to
+  stderr; on a fatal error the process exits with the standard codes and
+  stdout stays protocol-clean.
+- **The cursor is self-managed.** The first run establishes its position
+  at the stream's baseline (no replay of pre-existing events) and persists
+  it in the store's feed state; every delivery advances the stored
+  position, so a restarted feed resumes where it stopped and delivers the
+  backlog exactly once. `--after <cursor>` replays from an explicit
+  position and never reads or writes the stored state, so an observation
+  run cannot disturb a concurrent resume consumer.
+- **Debounce coalesces bursts.** After the first events of a burst arrive,
+  delivery waits for a quiet window (`--debounce`, default 2s; `0`
+  delivers immediately); arrivals inside the window re-arm it, and a batch
+  older than 30s delivers without waiting for quiet. One busy episode
+  becomes one message instead of a flurry.
+- **The default self filter matches `wait`.** Events authored by the
+  stream's own account are excluded; `--include-self` opts back in. This
+  is the hook a sender-aware harness filter needs: the agent runs with
+  `--include-self` so its own comments still reach the feed, and the
+  harness's filter (for example, one keyed on an `AI Agent` prefix) drops
+  what the agent itself said — instead of the feed silently discarding
+  self-authored events the harness never sees.
+- The envelope contract does not apply to successful output. The command
+  reports no status on success; harness callers key on stdout lines, not
+  an envelope status.
 
 ## Inbox cursor
 
@@ -288,4 +329,6 @@ scheduled `reconcile` would nest a second polling loop inside the first. The
 controller mode uses the one-shot `reconcile` + `inbox` pair instead; the monitor
 mode runs `wait` as a bounded process outside the registry. In both modes,
 acknowledgement records delivery, not triage, and unacknowledged events are
-replayed.
+replayed. Continuous `watch` and `feed` are likewise not registered: both run
+until stopped, and a harness consumes them as a process's stdout (a feed
+integration, `examples/poo/`), not as a tool call.

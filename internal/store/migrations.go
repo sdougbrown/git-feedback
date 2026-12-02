@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 //go:embed migrations/*.sql
@@ -58,7 +59,7 @@ func discoverMigrations() ([]migration, int, error) {
 var knownTables = []string{
 	"targets", "snapshots", "objects", "revisions",
 	"events", "acks", "observations", "leases",
-	"attempts", "schedule", "rate_gates", "http_cache",
+	"attempts", "schedule", "rate_gates", "http_cache", "feed_states",
 }
 
 // migrate applies pending embedded migrations transactionally. It refuses a
@@ -79,12 +80,17 @@ func migrate(db *sql.DB, path string) error {
 		return &Error{Code: CodeStoreCorrupt, Message: fmt.Sprintf("prepare schema_version: %v", err)}
 	}
 
+	// The placeholder list is built from knownTables so the query can
+	// never drift from the table list it checks.
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(knownTables)), ",")
+	args := make([]any, len(knownTables))
+	for i, t := range knownTables {
+		args[i] = t
+	}
 	var hasVersion, hasTables int
 	if err := tx.QueryRow(
-		`SELECT (SELECT count(*) FROM schema_version), (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?,?,?,?,?,?,?,?,?))`,
-		knownTables[0], knownTables[1], knownTables[2], knownTables[3],
-		knownTables[4], knownTables[5], knownTables[6], knownTables[7],
-		knownTables[8], knownTables[9], knownTables[10], knownTables[11],
+		fmt.Sprintf(`SELECT (SELECT count(*) FROM schema_version), (SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN (%s))`, placeholders),
+		args...,
 	).Scan(&hasVersion, &hasTables); err != nil {
 		return &Error{Code: CodeStoreCorrupt, Message: fmt.Sprintf("inspect schema: %v", err)}
 	}

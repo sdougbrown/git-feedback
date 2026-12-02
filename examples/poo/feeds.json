@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "feeds": {
+    "git-feedback": {
+      "description": "Review-feedback events for one GitHub pull request or issue, delivered as they are collected.",
+      "command": ["sh", "-c", "exec git-feedback feed \"$GIT_FEEDBACK_URL\" --include-self --debounce 2s"],
+      "optional": true,
+      "scope": {
+        "url": {"type": "string", "pattern": "^https://github\\.com/[^/]+/[^/]+/(pull|issues)/[0-9]+$"}
+      },
+      "env": {
+        "GIT_FEEDBACK_URL": "scope:url",
+        "HOME": "env:HOME",
+        "PATH": "env:PATH"
+      },
+      "restart": true,
+      "on_idle": "wake",
+      "max_pending": 4
+    }
+  }
+}

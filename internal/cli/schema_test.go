@@ -75,6 +75,7 @@ func TestSchemaCommand(t *testing.T) {
 		wantURL := map[string]bool{
 			"reconcile": true, "snapshot": true, "inbox": true,
 			"ack": true, "show": true, "wait": true, "baseline": true, "watch": true,
+			"feed": true,
 		}
 		if cmd.URL != wantURL[name] {
 			t.Errorf("command %q: url_positional = %v, want %v", name, cmd.URL, wantURL[name])
@@ -187,6 +188,7 @@ func TestSchemaCommand(t *testing.T) {
 		"show":        {StatusOK},
 		"ack":         {StatusOK},
 		"wait":        {StatusEvents, StatusTimeout, StatusHeadChange},
+		"feed":        {},
 		"store path":  {StatusOK},
 		"store reset": {StatusUpdated, StatusUnchanged},
 	}
