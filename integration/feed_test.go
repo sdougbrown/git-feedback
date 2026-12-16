@@ -170,6 +170,7 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 		Data struct {
 			Events []struct {
 				ID       string
+				Body     *string
 				Comments []forge.ThreadComment
 			}
 			HasMore   bool `json:"has_more"`
@@ -180,6 +181,9 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 		t.Fatalf("incomplete data: %v %s", err, out)
 	}
 	for i, event := range record.Data.Events {
+		if event.Body != nil {
+			t.Fatalf("reply-only revision repeated the thread root: %s", out)
+		}
 		if event.ID == "" || len(event.Comments) != 1 || event.Comments[0].Body != []string{"a first reply", "a second reply"}[i] || event.Comments[0].Author != []string{"rev", "other"}[i] {
 			t.Fatalf("wrong comment delta for event %d: %s", i, out)
 		}

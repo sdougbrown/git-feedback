@@ -43,6 +43,7 @@ func TestFeedDataReviewAndComment(t *testing.T) {
 	_, err = st.Publish(ctx, store.PublishInput{Target: handlerTarget(), Account: "alice", Snapshot: &forge.Snapshot{
 		Head: "headA", CollectedStart: handlerBaseTime, CollectedEnd: handlerBaseTime,
 		Reviews:  []forge.Review{{ID: "r1", Author: "rev", Body: "ship", State: "APPROVED"}},
+		Threads:  []forge.Thread{{ID: "t1", Author: "rev", Body: "edited root", Path: "main.go"}},
 		Comments: []forge.Comment{{ID: "c1", Author: "bot", Body: "done"}},
 	}})
 	if err != nil {
@@ -60,6 +61,9 @@ func TestFeedDataReviewAndComment(t *testing.T) {
 			t.Fatal(err)
 		}
 		items[item["object_kind"].(string)] = item
+	}
+	if items["thread"]["body"] != "edited root" {
+		t.Fatalf("thread edit missing: %v", items)
 	}
 	if data.Truncated || items["review"]["state"] != "APPROVED" || items["review"]["body"] != "ship" || items["comment"]["author"] != "bot" || items["comment"]["body"] != "done" {
 		t.Fatalf("unexpected feed data: %v", items)
