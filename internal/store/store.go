@@ -88,7 +88,25 @@ type Hooks struct {
 // applies pending schema migrations. A corrupt, newer-than-supported, or
 // older-data-version store is refused without replacement.
 func Open(stateDir string, opts Options) (*Store, error) {
-	db, path, err := openDatabase(stateDir, int(opts.BusyTimeout/time.Millisecond))
+	budget := opts.BusyTimeout
+	if budget <= 0 {
+		budget = DefaultBusyTimeout * time.Millisecond
+	}
+	deadline := time.Now().Add(budget)
+	// Concurrent first opens can collide while enabling WAL, before SQLite
+	// waits on its busy handler. Share one lock budget across attempts.
+	for delay := 5 * time.Millisecond; ; delay = min(2*delay, 100*time.Millisecond) {
+		remaining := max(1, int(time.Until(deadline)/time.Millisecond))
+		st, err := openOnce(stateDir, opts, remaining)
+		if !IsLockError(err) || time.Until(deadline) <= delay {
+			return st, err
+		}
+		time.Sleep(delay)
+	}
+}
+
+func openOnce(stateDir string, opts Options, busyMS int) (*Store, error) {
+	db, path, err := openDatabase(stateDir, busyMS)
 	if err != nil {
 		return nil, err
 	}

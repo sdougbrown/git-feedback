@@ -13,9 +13,12 @@ import (
 
 // Wait statuses: the inbox shape on delivery, or the deadline expiry.
 const (
-	StatusEvents  = "events"
-	StatusTimeout = "timeout"
+	StatusEvents    = "events"
+	StatusTimeout   = "timeout"
+	StatusFeedReady = "feed_ready"
 )
+
+var ErrAmbiguousAccount = errors.New("multiple stored accounts for target; pass --account")
 
 // MaxCycleBound is the pinned ceiling on one shared-engine cycle inside a
 // wait, so a hanging remote can never outlive the deadline machinery.
@@ -37,6 +40,8 @@ type WaitInput struct {
 	URL string
 	// Cursor selects ack-independent stream delivery when non-empty.
 	Cursor string
+	// StartFeed waits for the first publication or resumes a stored feed cursor.
+	StartFeed bool
 	// Head pins the delivery: a cycle observing a different head is fatal.
 	Head string
 	// Account is the explicit account; "" lets admitted authentication
@@ -129,6 +134,9 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			accounts, aerr := eng.Store.AccountsForTarget(ctx, target.ID)
 			if aerr != nil && !isStoreOpenError(aerr) {
 				return WaitResult{}, aerr
+			}
+			if in.StartFeed && len(accounts) > 1 {
+				return WaitResult{}, ErrAmbiguousAccount
 			}
 			if len(accounts) == 1 {
 				account = accounts[0]
@@ -289,7 +297,12 @@ func (e *Engine) backlog(ctx context.Context, eng *Engine, target forge.Target, 
 	var page store.InboxResult
 	var streamCursor string
 	var err error
-	if in.Cursor != "" {
+	if in.StartFeed {
+		streamCursor, err = eng.Store.StartFeed(ctx, target.ID, account)
+		if err == nil {
+			return WaitResult{Status: StatusFeedReady, Account: account, HasAccount: true, NextCursor: streamCursor}, true, nil
+		}
+	} else if in.Cursor != "" {
 		var stream store.StreamResult
 		stream, err = eng.Store.ReadStream(ctx, store.StreamInput{
 			TargetID: target.ID, Account: account, Cursor: in.Cursor, Limit: in.Limit,

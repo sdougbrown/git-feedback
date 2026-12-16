@@ -43,6 +43,10 @@ func TestFeedStateRoundTrip(t *testing.T) {
 		t.Fatalf("feed state after upsert = %q (%v), want cur-2", got, err)
 	}
 
+	if got, err := st.StartFeed(ctx, testTarget().ID, "alice"); err != nil || got != "cur-2" {
+		t.Fatalf("resume = %q (%v), want cur-2", got, err)
+	}
+
 	// Another account's stream is unaffected; its state is its own.
 	if _, err := st.Publish(ctx, PublishInput{
 		Target:  testTarget(),

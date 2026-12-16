@@ -239,13 +239,11 @@ func TestFeedColdStartDeliversProtocolLines(t *testing.T) {
 	stub := newStub(t)
 	env := feedEnv(fakeGHPath(t), stub.srv.URL)
 	dir := testState(t)
-	seedPublished(t, env, dir)
-
 	feedCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	feedBin := filepath.Join(repoRoot, "bin", "git-feedback-test")
 	feedArgs := append([]string{
-		"feed", testURL, "--timeout", "8s", "--debounce", "300ms",
+		"feed", testURL, "--timeout", "18s", "--debounce", "300ms",
 	}, stateArg(dir)...)
 	feedCmd := exec.CommandContext(feedCtx, feedBin, feedArgs...)
 	feedCmd.Env = env
@@ -258,11 +256,27 @@ func TestFeedColdStartDeliversProtocolLines(t *testing.T) {
 	}
 	reader := bufio.NewReader(feedOut)
 
-	// Give the feed time to reach its idle wait, then swap the stub's
-	// thread fixture to carry a second reply; the feed's own collection
-	// cycle observes the change and must deliver it as one protocol
-	// message.
-	time.Sleep(1200 * time.Millisecond)
+	// Change the fixture only after the feed has saved its baseline.
+	stub.waitForCount(t, "threads", 1)
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	target, err := github.ParseTarget(testURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, ok, err := st.FeedState(feedCtx, target.ID, "alice"); err == nil && ok {
+			break
+		}
+		select {
+		case <-feedCtx.Done():
+			t.Fatal("feed never saved the first baseline")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 	stub.setThreads(`{"data":{"repository":{"pullRequest":{"reviewThreads":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"T1","isOutdated":false,"isResolved":false,"path":"main.go","comments":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"TC1","body":"please fix","createdAt":"2026-01-01T00:00:00Z","author":{"login":"rev"}},{"id":"TC2","body":"a fresh reply","createdAt":"2026-01-01T00:01:00Z","author":{"login":"rev"}}]}}]}}},"rateLimit":{"remaining":5000,"limit":5000,"resetAt":"2026-02-01T00:00:00Z"}},"errors":null}`)
 
 	line, err := reader.ReadString('\n')
