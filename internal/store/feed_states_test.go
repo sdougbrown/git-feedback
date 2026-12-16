@@ -7,6 +7,27 @@ import (
 	"github.com/sdougbrown/git-feedback/internal/forge"
 )
 
+func TestColdFeedKeepsChangesAfterFirstPublication(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	target := testTarget()
+	for _, body := range []string{"original", "changed"} {
+		_, err := st.Publish(ctx, PublishInput{Target: target, Account: "alice",
+			Snapshot: mkSnapshot("head-1", []forge.Thread{{ID: "t1", Author: "rev", Body: body}}, nil, nil)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cursor, err := st.StartFeed(ctx, target.ID, "alice", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := st.ReadStream(ctx, StreamInput{TargetID: target.ID, Account: "alice", Cursor: cursor})
+	if err != nil || len(page.Events) != 1 || page.Events[0].Kind != KindRevision {
+		t.Fatalf("expected only the second publication: %+v, %v", page, err)
+	}
+}
+
 // TestFeedStateRoundTrip: the feed cursor persists per stream, upserts in
 // place, and disappears with the stream on a scoped reset. A store with no
 // feed state reports it as absent, and a cursor-less write is rejected.
@@ -43,7 +64,7 @@ func TestFeedStateRoundTrip(t *testing.T) {
 		t.Fatalf("feed state after upsert = %q (%v), want cur-2", got, err)
 	}
 
-	if got, err := st.StartFeed(ctx, testTarget().ID, "alice"); err != nil || got != "cur-2" {
+	if got, err := st.StartFeed(ctx, testTarget().ID, "alice", false); err != nil || got != "cur-2" {
 		t.Fatalf("resume = %q (%v), want cur-2", got, err)
 	}
 

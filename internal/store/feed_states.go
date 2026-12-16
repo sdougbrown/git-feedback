@@ -31,11 +31,11 @@ func (s *Store) FeedState(ctx context.Context, targetID, account string) (string
 }
 
 // StartFeed never overwrites a position another process has already advanced.
-func (s *Store) StartFeed(ctx context.Context, targetID, account string) (string, error) {
+func (s *Store) StartFeed(ctx context.Context, targetID, account string, cold bool) (string, error) {
 	if cursor, ok, err := s.FeedState(ctx, targetID, account); err != nil || ok {
 		return cursor, err
 	}
-	base, err := s.StreamBaseline(ctx, targetID, account)
+	base, err := s.streamBaseline(ctx, targetID, account, cold)
 	if err != nil {
 		return "", err
 	}

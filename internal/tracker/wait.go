@@ -42,6 +42,7 @@ type WaitInput struct {
 	Cursor string
 	// StartFeed waits for the first publication or resumes a stored feed cursor.
 	StartFeed bool
+	coldFeed  bool
 	// Head pins the delivery: a cycle observing a different head is fatal.
 	Head string
 	// Account is the explicit account; "" lets admitted authentication
@@ -156,6 +157,9 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 		}
 
 		remaining := remainingOf(ctx)
+		if in.StartFeed {
+			in.coldFeed = true
+		}
 		if remaining <= 0 {
 			return e.timeoutResult(eng, target, account, in, lastAttempt), nil
 		}
@@ -299,7 +303,7 @@ func (e *Engine) backlog(ctx context.Context, eng *Engine, target forge.Target, 
 	var streamCursor string
 	var err error
 	if in.StartFeed {
-		streamCursor, err = eng.Store.StartFeed(ctx, target.ID, account)
+		streamCursor, err = eng.Store.StartFeed(ctx, target.ID, account, in.coldFeed)
 		if err == nil {
 			return WaitResult{Status: StatusFeedReady, Account: account, HasAccount: true, NextCursor: streamCursor}, true, nil
 		}
