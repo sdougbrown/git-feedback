@@ -211,7 +211,7 @@ func buildCommands() []*clicontract.Command {
 						{Name: "set", Kind: clicontract.String, Usage: "tool subset to emit: ack-wait (reconcile, inbox, ack) or cursor-watch (reconcile, baseline, watch); omitted emits the full set"},
 						{Name: "executable", Kind: clicontract.String, Usage: "executable the emitted commands invoke", Default: "git-feedback"},
 					},
-					Handle: handleManifestCLIRegistry,
+					Stream: handleManifestCLIRegistry,
 				},
 				{
 					Name:  "feed",
@@ -220,7 +220,7 @@ func buildCommands() []*clicontract.Command {
 						{Name: "executable", Kind: clicontract.String, Usage: "executable the emitted feed command invokes", Default: "git-feedback"},
 						{Name: "debounce", Kind: clicontract.String, Usage: "quiet period baked into the feed command; 0 delivers immediately", Default: "2s"},
 					},
-					Handle: handleManifestFeed,
+					Stream: handleManifestFeed,
 				},
 			},
 		},
@@ -254,10 +254,6 @@ func (cliAdapter) ErrorResult(command string, err error) any {
 }
 
 func (cliAdapter) Write(w io.Writer, result any) error {
-	if raw, ok := result.(rawOutput); ok {
-		_, err := w.Write(raw)
-		return err
-	}
 	return writeResult(w, result.(Result))
 }
 
@@ -266,11 +262,6 @@ func (cliAdapter) ExitCode(inv Invocation, result any, handlerErr error) int {
 		// Dispatch-level failure: no result was written beyond the error
 		// envelope, and dispatch-level failures are caller errors.
 		return ExitUsage
-	}
-	if _, ok := result.(rawOutput); ok {
-		// A manifest command wrote its own document; a handler failure
-		// arrives instead as an error envelope, never as a raw output.
-		return ExitOK
 	}
 	r := result.(Result)
 	if r.Error != nil {
@@ -327,11 +318,6 @@ func (cliAdapter) BeforeHandler(inv Invocation, stderr io.Writer) {
 }
 
 func (cliAdapter) AfterWrite(inv Invocation, result any, stderr io.Writer) {
-	if _, ok := result.(rawOutput); ok {
-		// A manifest command wrote its own document; there is no envelope
-		// to summarize.
-		return
-	}
 	r := result.(Result)
 	// One-line status summary on the diagnostics channel: monitor commands
 	// point at `wait` and read the outcome from the process output without

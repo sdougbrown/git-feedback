@@ -34,6 +34,19 @@ func parseTools(t *testing.T, rendered []byte) map[string]any {
 	return document.Tools
 }
 
+func TestRegistryInputBounds(t *testing.T) {
+	tools := parseTools(t, mustRenderRegistry(t, RegistrySpec{Set: SetAckWait}))
+	for _, tc := range []struct{ tool, field, bound string }{
+		{"inbox", "limit", "minimum"}, {"ack", "event", "minItems"},
+	} {
+		schema := tools[tc.tool].(map[string]any)["inputSchema"].(map[string]any)
+		prop := schema["properties"].(map[string]any)[tc.field].(map[string]any)
+		if prop[tc.bound] != float64(1) {
+			t.Errorf("%s.%s permits empty input: %v", tc.tool, tc.field, prop)
+		}
+	}
+}
+
 // TestRegistryFullMatchesExample pins the committed cli-registry example to
 // the renderer byte for byte: the example is generated output, and any drift
 // between the two fails here.
