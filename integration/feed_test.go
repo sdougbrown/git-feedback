@@ -367,8 +367,8 @@ func TestFeedDataReplayFromFirstEvent(t *testing.T) {
 		Data struct {
 			Truncated bool
 			Events    []struct {
-				Kind     string `json:"object_kind"`
-				Comments []forge.ThreadComment
+				Kind string `json:"object_kind"`
+				Body string
 			}
 		}
 	}
@@ -376,7 +376,7 @@ func TestFeedDataReplayFromFirstEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := record.Data.Events
-	if record.Data.Truncated || len(items) != 2 || items[0].Kind != "target" || items[1].Kind != "thread" || len(items[1].Comments) != 1 || items[1].Comments[0].Body != "please fix" {
+	if record.Data.Truncated || len(items) != 2 || items[0].Kind != "target" || items[1].Kind != "thread" || items[1].Body != "please fix" {
 		t.Fatalf("incomplete replay: %s", out)
 	}
 }

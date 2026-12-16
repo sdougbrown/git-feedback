@@ -37,6 +37,9 @@ func loadFeedData(inv Invocation, clk clock.Clock, targetID, cursor string, batc
 		case *forge.Review:
 			item["body"], item["state"] = v.Body, v.State
 		case *forge.Thread:
+			if v.Body != "" {
+				item["body"] = v.Body
+			}
 			item["comments"], item["path"], item["resolution_state"] = v.Comments, v.Path, v.ResolutionState
 		}
 		encoded, err := json.Marshal(item)

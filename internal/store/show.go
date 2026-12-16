@@ -113,6 +113,9 @@ func (s *Store) feedObject(ctx context.Context, streamID int64, ev Event) (any, 
 			return nil, &Error{Code: CodeStore, Message: "prior thread unavailable"}
 		}
 		thread.Comments, _ = threadCommentChanges(prior.Comments, thread.Comments)
+		if prior.Body == thread.Body && prior.Author == thread.Author {
+			thread.Body = ""
+		}
 	}
 	return obj, nil
 }
