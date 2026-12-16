@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -108,45 +109,6 @@ func feedMessage(target forge.Target, events []store.Event, hasMore bool) (strin
 	return string(b), nil
 }
 
-// feedStart resolves the feed's starting cursor, account, and whether the
-// run manages stored state. An explicit --after replays without touching
-// stored state; resume mode reads the persisted cursor, initializing it
-// from the stream baseline on the feed's first run. A missing stream is an
-// error, matching baseline: there is no position to resume.
-func feedStart(ctx context.Context, inv Invocation, target forge.Target, account string) (cursor string, resolved string, replay bool, err error) {
-	if after := inv.Flags["after"]; after != "" {
-		return after, account, true, nil
-	}
-	st, err := openHookedStore(inv, newClock(), store.DefaultBusyTimeout*time.Millisecond)
-	if err != nil {
-		return "", "", false, err
-	}
-	defer st.Close()
-	if account == "" {
-		// The shared resolution rule: explicit flag, or the stored
-		// stream's only account, never a guess.
-		_, account, err = resolveLocal(ctx, st, inv)
-		if err != nil {
-			return "", "", false, err
-		}
-	}
-	cursor, _, err = st.FeedState(ctx, target.ID, account)
-	if err != nil {
-		return "", "", false, mapStoreError(err)
-	}
-	if cursor == "" {
-		base, err := st.StreamBaseline(ctx, target.ID, account)
-		if err != nil {
-			return "", "", false, mapStoreError(err)
-		}
-		cursor = base.Cursor
-	}
-	if err := st.PutFeedState(ctx, target.ID, account, cursor); err != nil {
-		return "", "", false, mapStoreError(err)
-	}
-	return cursor, account, false, nil
-}
-
 // feedPersist advances the stored feed position after a delivery. The
 // write follows the stdout write, so a crash between them replays the
 // batch rather than losing it.
@@ -187,17 +149,28 @@ func streamFeed(ctx context.Context, inv Invocation, stdout, _ io.Writer) (any, 
 	if err != nil {
 		return Result{}, err
 	}
-	cursor, account, replay, err := feedStart(ctx, inv, target, inv.Flags["account"])
-	if err != nil {
-		return Result{}, err
-	}
-
 	clk := newClock()
 	eng, err := newEngineBase(clk)
 	if err != nil {
 		return Result{}, err
 	}
 	eng.OpenStore = func(busy time.Duration) (*store.Store, error) { return openHookedStore(inv, clk, busy) }
+	cursor, account := inv.Flags["after"], inv.Flags["account"]
+	replay := cursor != ""
+	if !replay {
+		start, err := eng.Wait(ctx, tracker.WaitInput{URL: inv.Args[0], Account: account, StartFeed: true})
+		var ambiguous *tracker.AmbiguousAccountError
+		if errors.As(err, &ambiguous) {
+			return Result{}, ambiguousAccount(target.ID, ambiguous.Accounts)
+		}
+		if err != nil {
+			return Result{}, mapReconcileError(err)
+		}
+		if start.Status == tracker.StatusTimeout {
+			return Result{}, nil
+		}
+		cursor, account = start.NextCursor, start.Account
+	}
 
 	// The loop alternates between two wait shapes. With no batch pending,
 	// the wait blocks on the engine cadence until events arrive. With a

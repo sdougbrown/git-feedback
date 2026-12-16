@@ -13,9 +13,18 @@ import (
 
 // Wait statuses: the inbox shape on delivery, or the deadline expiry.
 const (
-	StatusEvents  = "events"
-	StatusTimeout = "timeout"
+	StatusEvents    = "events"
+	StatusTimeout   = "timeout"
+	StatusFeedReady = "feed_ready"
 )
+
+type AmbiguousAccountError struct {
+	Accounts []string
+}
+
+func (*AmbiguousAccountError) Error() string {
+	return "multiple stored accounts for target; pass --account"
+}
 
 // MaxCycleBound is the pinned ceiling on one shared-engine cycle inside a
 // wait, so a hanging remote can never outlive the deadline machinery.
@@ -37,6 +46,9 @@ type WaitInput struct {
 	URL string
 	// Cursor selects ack-independent stream delivery when non-empty.
 	Cursor string
+	// StartFeed waits for the first publication or resumes a stored feed cursor.
+	StartFeed bool
+	coldFeed  bool
 	// Head pins the delivery: a cycle observing a different head is fatal.
 	Head string
 	// Account is the explicit account; "" lets admitted authentication
@@ -121,14 +133,28 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 		session     forge.Session
 		lastAttempt *store.Attempt
 	)
+	localFailure := func(err error) (WaitResult, error) {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return e.timeoutResult(eng, target, account, in, lastAttempt), nil
+		}
+		return WaitResult{}, err
+	}
 	for {
+		if remainingOf(ctx) <= 0 {
+			return e.timeoutResult(eng, target, account, in, lastAttempt), nil
+		}
+		contended := false
 		if account == "" {
 			// Re-resolve while unknown: a concurrent collector may create
 			// the stream mid-wait, and busy or pre-verification deferred
 			// cycles carry no account to adopt.
 			accounts, aerr := eng.Store.AccountsForTarget(ctx, target.ID)
 			if aerr != nil && !isStoreOpenError(aerr) {
-				return WaitResult{}, aerr
+				return localFailure(aerr)
+			}
+			contended = aerr != nil
+			if in.StartFeed && len(accounts) > 1 {
+				return WaitResult{}, &AmbiguousAccountError{Accounts: accounts}
 			}
 			if len(accounts) == 1 {
 				account = accounts[0]
@@ -140,14 +166,26 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			res, done, err := e.backlog(ctx, eng, target, account, in)
 			switch {
 			case errors.Is(err, errTransientStore):
+				contended = true
 			case err != nil:
-				return WaitResult{}, err
+				return localFailure(err)
 			case done:
 				return res, nil
 			}
 		}
 
+		if contended {
+			// Contention does not prove the stream is missing. Retry the local
+			// read before selecting a baseline or contacting the forge.
+			if err := e.sleepUntil(ctx, clk, clk.Now().Add(storeRetryBackoff)); err != nil {
+				return localFailure(err)
+			}
+			continue
+		}
 		remaining := remainingOf(ctx)
+		if in.StartFeed {
+			in.coldFeed = true
+		}
 		if remaining <= 0 {
 			return e.timeoutResult(eng, target, account, in, lastAttempt), nil
 		}
@@ -209,7 +247,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			switch {
 			case errors.Is(err, errTransientStore):
 			case err != nil:
-				return WaitResult{}, err
+				return localFailure(err)
 			case done:
 				return res, nil
 			}
@@ -254,7 +292,8 @@ func wakeTime(res Result, rerr error, cycleCut bool, eng *Engine) time.Time {
 	now := eng.clock().Now()
 	_, _, min := eng.durations()
 	if rerr != nil || res.Status == StatusHeadChange {
-		if cycleCut {
+		var se *store.Error
+		if cycleCut || (errors.As(rerr, &se) && se.Code == store.CodeLeaseBusy) {
 			// The cycle was cut by its bound before any request succeeded;
 			// no cadence advancement was persisted, so retry on the short
 			// backoff instead of the cadence interval.
@@ -289,7 +328,12 @@ func (e *Engine) backlog(ctx context.Context, eng *Engine, target forge.Target, 
 	var page store.InboxResult
 	var streamCursor string
 	var err error
-	if in.Cursor != "" {
+	if in.StartFeed {
+		streamCursor, err = eng.Store.StartFeed(ctx, target.ID, account, in.coldFeed)
+		if err == nil {
+			return WaitResult{Status: StatusFeedReady, Account: account, HasAccount: true, NextCursor: streamCursor}, true, nil
+		}
+	} else if in.Cursor != "" {
 		var stream store.StreamResult
 		stream, err = eng.Store.ReadStream(ctx, store.StreamInput{
 			TargetID: target.ID, Account: account, Cursor: in.Cursor, Limit: in.Limit,
@@ -514,7 +558,7 @@ func remainingOf(ctx context.Context) time.Duration {
 // newer-schema store is not transient: it fails fast.
 func isStoreOpenError(err error) bool {
 	var se *store.Error
-	return errors.As(err, &se) && se.Code == store.CodeStore
+	return errors.As(err, &se) && se.Code == store.CodeStore && store.IsLockError(se)
 }
 
 // fatalWaitError reports whether one reconciliation failure must end the

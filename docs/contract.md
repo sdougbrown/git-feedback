@@ -151,6 +151,10 @@ writes one JSON object per delivered batch to stdout:
   per-line protocol limit. Diagnostics and the fatal-error envelope go to
   stderr; on a fatal error the process exits with the standard codes and
   stdout stays protocol-clean.
+- **No preparatory `reconcile` is required.** If the stream does not exist,
+  `feed` waits for the first successful collection on the shared schedule.
+  That collection sets the baseline; only later changes wake the consumer.
+  If several accounts already track this target, pass `--account`.
 - **The cursor is self-managed.** The first run establishes its position
   at the stream's baseline (no replay of pre-existing events) and persists
   it in the store's feed state; every delivery advances the stored

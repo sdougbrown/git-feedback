@@ -600,7 +600,7 @@ func TestWaitStoreOpenErrorPlumbing(t *testing.T) {
 		attempts := 0
 		e.eng.OpenStore = func(busy time.Duration) (*store.Store, error) {
 			attempts++
-			return nil, &storeOpenErr{code: "store_error", msg: "lock contention", err: &store.Error{Code: store.CodeStore, Message: "lock contention"}}
+			return nil, &storeOpenErr{code: "store_error", msg: "lock contention", err: &store.Error{Code: store.CodeStore, Message: "database is locked (5) (SQLITE_BUSY)"}}
 		}
 		_, err := e.eng.Wait(ctx, WaitInput{URL: testURL, Consumer: "c"})
 		// Must not fail fast: the store error must not surface directly.
@@ -618,7 +618,7 @@ func TestWaitStoreOpenErrorPlumbing(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		defer cancel()
 		e.eng.OpenStore = func(busy time.Duration) (*store.Store, error) {
-			return nil, &storeOpenErr{code: "store_error", msg: "lock contention", err: &store.Error{Code: store.CodeStore, Message: "lock contention"}}
+			return nil, &storeOpenErr{code: "store_error", msg: "lock contention", err: &store.Error{Code: store.CodeStore, Message: "database is locked (5) (SQLITE_BUSY)"}}
 		}
 		start := time.Now()
 		res, err := e.eng.Wait(ctx, WaitInput{URL: testURL, Consumer: "c"})
@@ -1052,6 +1052,9 @@ func TestWakeTimeCycleCutShortBackoff(t *testing.T) {
 	now := e.clk.Now()
 	got := wakeTime(Result{}, context.DeadlineExceeded, true, e.eng)
 	want := now.Add(busyRetryBackoff)
+	if busy := wakeTime(Result{}, &store.Error{Code: store.CodeLeaseBusy}, false, e.eng); !busy.Equal(want) {
+		t.Fatalf("collection lease contention retries at %v, want %v", busy, want)
+	}
 	if !got.Equal(want) {
 		t.Fatalf("wakeTime(cycleCut) = %v, want %v (short backoff, not the 60s cadence)", got, want)
 	}

@@ -30,9 +30,29 @@ func (s *Store) FeedState(ctx context.Context, targetID, account string) (string
 	return cursor, true, nil
 }
 
+// StartFeed never overwrites a position another process has already advanced.
+func (s *Store) StartFeed(ctx context.Context, targetID, account string, cold bool) (string, error) {
+	if cursor, ok, err := s.FeedState(ctx, targetID, account); err != nil || ok {
+		return cursor, err
+	}
+	base, err := s.streamBaseline(ctx, targetID, account, cold)
+	if err != nil {
+		return "", err
+	}
+	if err := s.writeFeedState(ctx, targetID, account, base.Cursor, false); err != nil {
+		return "", err
+	}
+	cursor, _, err := s.FeedState(ctx, targetID, account)
+	return cursor, err
+}
+
 // PutFeedState stores the feed command's cursor for one stream, upserting
 // the stream's single row. The stream must exist.
 func (s *Store) PutFeedState(ctx context.Context, targetID, account, cursor string) error {
+	return s.writeFeedState(ctx, targetID, account, cursor, true)
+}
+
+func (s *Store) writeFeedState(ctx context.Context, targetID, account, cursor string, advance bool) error {
 	streamID, err := s.resolveStream(ctx, targetID, forge.CanonicalAccount(account))
 	if err != nil {
 		return err
@@ -42,8 +62,8 @@ func (s *Store) PutFeedState(ctx context.Context, targetID, account, cursor stri
 	}
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO feed_states (stream_id, cursor, updated_at) VALUES (?, ?, ?)
-		 ON CONFLICT (stream_id) DO UPDATE SET cursor = excluded.cursor, updated_at = excluded.updated_at`,
-		streamID, cursor, s.Clock.Now().UTC().Format(time.RFC3339Nano))
+		 ON CONFLICT (stream_id) DO UPDATE SET cursor = excluded.cursor, updated_at = excluded.updated_at WHERE ?`,
+		streamID, cursor, s.Clock.Now().UTC().Format(time.RFC3339Nano), advance)
 	if err != nil {
 		return &Error{Code: CodeStore, Message: fmt.Sprintf("write feed state: %v", err)}
 	}

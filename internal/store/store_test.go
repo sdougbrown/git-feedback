@@ -12,6 +12,30 @@ import (
 	"github.com/sdougbrown/git-feedback/internal/forge"
 )
 
+func TestConcurrentFirstOpen(t *testing.T) {
+	for range 10 {
+		dir := t.TempDir()
+		start := make(chan struct{})
+		results := make(chan error)
+		for range 4 {
+			go func() {
+				<-start
+				st, err := Open(dir, Options{})
+				if err == nil {
+					err = st.Close()
+				}
+				results <- err
+			}()
+		}
+		close(start)
+		for range 4 {
+			if err := <-results; err != nil {
+				t.Error(err)
+			}
+		}
+	}
+}
+
 var baseTime = time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 
 // openTestStore opens a store in a fresh temporary state directory with a

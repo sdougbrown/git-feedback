@@ -44,12 +44,24 @@ func encodeStreamCursor(c streamCursor) (string, error) {
 }
 
 func (s *Store) StreamBaseline(ctx context.Context, targetID, account string) (StreamResult, error) {
+	return s.streamBaseline(ctx, targetID, account, false)
+}
+
+func (s *Store) streamBaseline(ctx context.Context, targetID, account string, first bool) (StreamResult, error) {
 	account = forge.CanonicalAccount(account)
 	var generation string
 	var snapshot, high int64
-	err := s.db.QueryRowContext(ctx, `SELECT t.generation, t.current_snapshot_id,
+	query := `SELECT t.generation, t.current_snapshot_id,
 		COALESCE((SELECT MAX(e.id) FROM events e WHERE e.stream_id = t.stream_id), 0)
-		FROM targets t WHERE t.target_id = ? AND t.account = ?`, targetID, account).Scan(&generation, &snapshot, &high)
+		FROM targets t WHERE t.target_id = ? AND t.account = ?`
+	if first {
+		// Another collector can publish again before the waiting feed resumes.
+		query = `SELECT t.generation, s.id,
+			COALESCE((SELECT MAX(e.id) FROM events e WHERE e.stream_id = t.stream_id AND e.snapshot_id = s.id), 0)
+			FROM targets t JOIN snapshots s ON s.stream_id = t.stream_id
+			WHERE t.target_id = ? AND t.account = ? ORDER BY s.id LIMIT 1`
+	}
+	err := s.db.QueryRowContext(ctx, query, targetID, account).Scan(&generation, &snapshot, &high)
 	if err == sql.ErrNoRows {
 		return StreamResult{}, &Error{Code: CodeUnknownStream, Message: "no observation stream; reconcile first"}
 	}

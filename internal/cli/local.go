@@ -102,10 +102,14 @@ func resolveLocal(ctx context.Context, st *store.Store, inv Invocation) (forge.T
 			message: fmt.Sprintf("no initialized stream for %s; run reconcile first", t.ID),
 		}
 	default:
-		return t, "", &statusError{
-			code:    "ambiguous_account",
-			message: fmt.Sprintf("multiple stored accounts (%s) for %s; pass --account", strings.Join(accounts, ", "), t.ID),
-		}
+		return t, "", ambiguousAccount(t.ID, accounts)
+	}
+}
+
+func ambiguousAccount(targetID string, accounts []string) error {
+	return &statusError{
+		code:    "ambiguous_account",
+		message: fmt.Sprintf("multiple stored accounts (%s) for %s; pass --account", strings.Join(accounts, ", "), targetID),
 	}
 }
 
