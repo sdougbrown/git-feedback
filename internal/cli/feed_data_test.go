@@ -11,14 +11,19 @@ import (
 )
 
 func TestFeedDataPreservesWakeWhenIncomplete(t *testing.T) {
-	dir, _, clk := handlerEnv(t)
+	dir, st, clk := handlerEnv(t)
+	publishHandler(t, st, "alice")
+	base, err := st.StreamBaseline(context.Background(), handlerTarget().ID, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
 	inv := Invocation{Flags: map[string]string{"state-dir": dir}}
 	for _, event := range []store.Event{
 		{ID: "e1", Kind: store.KindRevision, ObjectKind: "comment"},
-		{ID: "e2", Kind: store.KindHeadChanged, URL: strings.Repeat("&", feedMessageLimit)},
+		{ID: "e2", Kind: store.KindHeadChanged, ObjectKind: string(forge.KindTarget), URL: strings.Repeat("&", feedMessageLimit)},
 	} {
 		batch := []store.Event{event}
-		data := loadFeedData(inv, clk, handlerTarget().ID, "bad-cursor", batch, true)
+		data := loadFeedData(inv, clk, handlerTarget().ID, base.Cursor, batch, true)
 		line, err := feedMessage(handlerTarget(), batch, true, data)
 		if err != nil || !data.Truncated || !data.HasMore || !strings.Contains(line, event.ID) || len(line) >= 1<<20 {
 			t.Fatalf("expected bounded wake for %s, err=%v bytes=%d", event.ID, err, len(line))

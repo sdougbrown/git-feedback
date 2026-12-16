@@ -3,6 +3,7 @@ package integration
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -338,6 +339,45 @@ func TestFeedCursorResumesWithoutReplay(t *testing.T) {
 	out = runFeed(t, env, dir, "--timeout", "1s")
 	if n := len(feedLines(t, out)); n != 0 {
 		t.Fatalf("third run delivered %d message(s), want none", n)
+	}
+}
+
+func TestFeedDataReplayFromFirstEvent(t *testing.T) {
+	stub := newStub(t)
+	env := feedEnv(fakeGHPath(t), stub.srv.URL)
+	dir := testState(t)
+	seedPublished(t, env, dir)
+	baseline := runOK(t, env, 60*time.Second, append([]string{"baseline", testURL}, stateArg(dir)...)...)
+	// Preserve the stream generation but replay from before its initial observation.
+	raw, err := base64.RawURLEncoding.DecodeString(stringField(t, baseline, "next_cursor"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pos map[string]any
+	if err := json.Unmarshal(raw, &pos); err != nil {
+		t.Fatal(err)
+	}
+	pos["after"] = 0
+	raw, err = json.Marshal(pos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runFeed(t, env, dir, "--after", base64.RawURLEncoding.EncodeToString(raw), "--data", "--debounce", "0", "--timeout", "1s")
+	var record struct {
+		Data struct {
+			Truncated bool
+			Events    []struct {
+				Kind     string `json:"object_kind"`
+				Comments []forge.ThreadComment
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &record); err != nil {
+		t.Fatal(err)
+	}
+	items := record.Data.Events
+	if record.Data.Truncated || len(items) != 2 || items[0].Kind != "target" || items[1].Kind != "thread" || len(items[1].Comments) != 1 || items[1].Comments[0].Body != "please fix" {
+		t.Fatalf("incomplete replay: %s", out)
 	}
 }
 

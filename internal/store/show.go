@@ -64,47 +64,65 @@ func (s *Store) Show(ctx context.Context, in ShowInput) (ShowResult, error) {
 	}
 	ev.HeadBefore, ev.HeadAfter = headBefore.String, headAfter.String
 
-	obj, err := s.snapshotObject(ctx, snapSeq, forge.Kind(ev.ObjectKind), ev.ObjectID)
+	obj, err := s.snapshotObject(ctx, streamID, snapSeq, forge.Kind(ev.ObjectKind), ev.ObjectID)
 	if err != nil {
 		return ShowResult{}, err
 	}
 	return ShowResult{Event: ev, Object: obj}, nil
 }
 
-// FeedObject uses the event's snapshot, not the current thread. A batch can
-// include several successive revisions of the same discussion.
-func (s *Store) FeedObject(ctx context.Context, targetID, cursor string, ev Event) (any, error) {
+// WalkFeedObjects stops when the caller's record is full. Discard the
+// accumulated data on error: the stream may have changed during the read.
+func (s *Store) WalkFeedObjects(ctx context.Context, targetID, cursor string, batch []Event, visit func(Event, any) bool) error {
 	c, err := parseStreamCursor(cursor, targetID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	streamID, err := s.verifyStreamGeneration(ctx, c)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	shown, err := s.Show(ctx, ShowInput{TargetID: targetID, Account: c.Account, EventID: ev.ID})
+	for _, ev := range batch {
+		var obj any
+		if ev.ObjectKind != objectKindTarget && ev.Kind != KindNotObserved {
+			obj, err = s.feedObject(ctx, streamID, ev)
+			if err != nil {
+				return err
+			}
+		}
+		if !visit(ev, obj) {
+			break
+		}
+	}
+	_, err = s.verifyStreamGeneration(ctx, c)
+	return err
+}
+
+func (s *Store) feedObject(ctx context.Context, streamID int64, ev Event) (any, error) {
+	snapSeq := parseSnapshotSeq(ev.SnapshotID)
+	obj, err := s.snapshotObject(ctx, streamID, snapSeq, forge.Kind(ev.ObjectKind), ev.ObjectID)
 	if err != nil {
 		return nil, err
 	}
-	if thread, ok := shown.Object.(*forge.Thread); ok && ev.Kind == KindRevision {
-		prior, found, err := findPriorThread(ctx, s.db, streamID, parseSnapshotSeq(shown.Event.SnapshotID), thread.ID)
+	if obj == nil {
+		return nil, &Error{Code: CodeStore, Message: "event object unavailable"}
+	}
+	if thread, ok := obj.(*forge.Thread); ok && ev.Kind == KindRevision {
+		prior, found, err := findPriorThread(ctx, s.db, streamID, snapSeq, thread.ID)
 		if err != nil || !found {
 			return nil, &Error{Code: CodeStore, Message: "prior thread unavailable"}
 		}
 		thread.Comments, _ = threadCommentChanges(prior.Comments, thread.Comments)
 	}
-	if _, err := s.verifyStreamGeneration(ctx, c); err != nil {
-		return nil, err
-	}
-	return shown.Object, nil
+	return obj, nil
 }
 
 // snapshotObject decodes one snapshot body and returns the object of the
 // given kind and ID, or nil when it is absent (or the kind is the synthetic
 // target, which has no feedback content).
-func (s *Store) snapshotObject(ctx context.Context, snapSeq int64, kind forge.Kind, objectID string) (any, error) {
+func (s *Store) snapshotObject(ctx context.Context, streamID, snapSeq int64, kind forge.Kind, objectID string) (any, error) {
 	var body string
-	err := s.db.QueryRowContext(ctx, `SELECT body FROM snapshots WHERE id = ?`, snapSeq).Scan(&body)
+	err := s.db.QueryRowContext(ctx, `SELECT body FROM snapshots WHERE id = ? AND stream_id = ?`, snapSeq, streamID).Scan(&body)
 	if err == sql.ErrNoRows {
 		return nil, &Error{Code: CodeStoreCorrupt, Message: fmt.Sprintf("event snapshot s%d is missing", snapSeq)}
 	}
