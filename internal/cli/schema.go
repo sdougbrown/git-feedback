@@ -87,11 +87,12 @@ func buildSchema() *SchemaDoc {
 				"wait":      {StatusEvents, StatusTimeout, StatusHeadChange},
 				"baseline":  {StatusOK},
 				"watch":     {StatusEvents, StatusTimeout},
-				// feed's success output is feed protocol, not an envelope;
-				// only its failure envelope (universal error) is defined.
-				"feed":        {},
-				"store path":  {StatusOK},
-				"store reset": {StatusUpdated, StatusUnchanged},
+				// Feed records and manifest documents have no success envelope.
+				"feed":                  {},
+				"manifest cli-registry": {},
+				"manifest feed":         {},
+				"store path":            {StatusOK},
+				"store reset":           {StatusUpdated, StatusUnchanged},
 			},
 			// Statuses are keyed by the full command path: nested
 			// subcommands flatten to "store path" / "store reset".

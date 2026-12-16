@@ -180,17 +180,19 @@ func TestSchemaCommand(t *testing.T) {
 	}
 	// The exact statuses are the contract; pins use the Status constants.
 	wantStatuses := map[string][]string{
-		"baseline":    {StatusOK},
-		"watch":       {StatusEvents, StatusTimeout},
-		"reconcile":   {StatusUpdated, StatusUnchanged, StatusDeferred, StatusBusy, StatusHeadChange},
-		"snapshot":    {StatusOK},
-		"inbox":       {StatusOK},
-		"show":        {StatusOK},
-		"ack":         {StatusOK},
-		"wait":        {StatusEvents, StatusTimeout, StatusHeadChange},
-		"feed":        {},
-		"store path":  {StatusOK},
-		"store reset": {StatusUpdated, StatusUnchanged},
+		"baseline":              {StatusOK},
+		"watch":                 {StatusEvents, StatusTimeout},
+		"reconcile":             {StatusUpdated, StatusUnchanged, StatusDeferred, StatusBusy, StatusHeadChange},
+		"snapshot":              {StatusOK},
+		"inbox":                 {StatusOK},
+		"show":                  {StatusOK},
+		"ack":                   {StatusOK},
+		"wait":                  {StatusEvents, StatusTimeout, StatusHeadChange},
+		"feed":                  {},
+		"manifest cli-registry": {},
+		"manifest feed":         {},
+		"store path":            {StatusOK},
+		"store reset":           {StatusUpdated, StatusUnchanged},
 	}
 	for name, want := range wantStatuses {
 		got, ok := doc.Envelope.Statuses[name]

@@ -18,6 +18,7 @@ import (
 
 	"github.com/sdougbrown/cli-contract"
 
+	"github.com/sdougbrown/git-feedback/internal/manifest"
 	"github.com/sdougbrown/git-feedback/internal/store"
 )
 
@@ -197,6 +198,30 @@ func buildCommands() []*clicontract.Command {
 						{Name: "target", Kind: clicontract.String, Usage: "scope the reset to one target URL"},
 					},
 					Handle: envelope(handleStoreReset),
+				},
+			},
+		},
+		{
+			Name:  "manifest",
+			Short: "print the canonical feed and CLI-registry manifests as JSON",
+			Subcommands: []*clicontract.Command{
+				{
+					Name:  "cli-registry",
+					Short: "print the CLI-registry manifest",
+					Flags: []clicontract.Flag{
+						{Name: "set", Kind: clicontract.String, Usage: "tool subset to emit: ack-wait (reconcile, inbox, ack) or cursor-watch (reconcile, baseline, watch); omitted emits the full set"},
+						{Name: "executable", Kind: clicontract.String, Usage: "executable the emitted commands invoke", Default: manifest.DefaultExecutable},
+					},
+					Stream: handleManifestCLIRegistry,
+				},
+				{
+					Name:  "feed",
+					Short: "print the feed manifest",
+					Flags: []clicontract.Flag{
+						{Name: "executable", Kind: clicontract.String, Usage: "executable the emitted feed command invokes", Default: manifest.DefaultExecutable},
+						{Name: "debounce", Kind: clicontract.String, Usage: "quiet period baked into the feed command; 0 delivers immediately", Default: manifest.DefaultDebounce},
+					},
+					Stream: handleManifestFeed,
 				},
 			},
 		},
