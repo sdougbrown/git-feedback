@@ -29,8 +29,12 @@ verify: fmtcheck vet test test-race build
 # manifest commands. The drift tests in internal/manifest fail when the
 # committed files and the renderers disagree; run this after changing either.
 examples: build
-	./bin/git-feedback manifest cli-registry > examples/cli-registry/git-feedback.json
-	./bin/git-feedback manifest feed > examples/poo/feeds.json
+	@set -e; tmp=$$(mktemp -d examples/.render.XXXXXX); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	./bin/git-feedback manifest cli-registry > "$$tmp/git-feedback.json"; \
+	./bin/git-feedback manifest feed > "$$tmp/feeds.json"; \
+	mv "$$tmp/git-feedback.json" examples/cli-registry/; \
+	mv "$$tmp/feeds.json" examples/poo/
 
 # registry-test is the deliberate way to run the cli-registry smoke gate
 # (integration/registry_test.go). It is kept out of verify because it depends
