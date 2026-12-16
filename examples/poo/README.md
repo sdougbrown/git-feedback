@@ -17,23 +17,8 @@ so a durable session resumes where it stopped across restarts.
   the subscribed URL reaches the CLI as an environment variable and the
   command expands it into the required positional.
 - **`--include-self`** — the feed delivers events the stream's own account
-  authored instead of silently dropping them. This is deliberate: poo's
-  question filter is sender-aware (`from` + text), so the harness — not the
-  CLI — decides what to do with the agent's own comments. A session whose
-  workflow prefixes agent comments with `AI Agent` sets its filter question
-  so those are dropped and human comments are delivered:
-
-  ```
-  subscribe_feed {
-    "feed": "git-feedback",
-    "scope": {"url": "https://github.com/owner/name/pull/7"},
-    "prompt": "Does this message report feedback from a human (not the agent's own AI Agent comments)?",
-    "min_no_probability": 0.9
-  }
-  ```
-
-  Without `--include-self`, self-authored events never reach the harness at
-  any filter setting, because the CLI filters them at delivery.
+  authored instead of silently dropping them. Keep this flag when a human
+  and an agent share a GitHub account.
 - **`--debounce 2s`** — one busy episode (a review plus its comments landing
   together) is coalesced into one wake-up instead of a flurry.
 - **`restart: true`** — a feed that exits (crash, protocol fault, network
@@ -57,3 +42,28 @@ The feed needs no other configuration: `git-feedback` resolves the GitHub
 account through the `gh` CLI and keeps its state in the per-user store, so
 the feed session and any interactive `git-feedback` use share one
 observation stream.
+
+## Filter marked comments without a decision model
+
+The default manifest does not filter records. To opt in, copy `feeds.json`,
+add `--data` to the shell command string, and add this property to the
+`git-feedback` feed. Use git-feedback 0.10.0 or later and put `jq` on the feed's
+`PATH`. Replace the absolute script path, GitHub login, and literal marker.
+
+```json
+"filter": {
+  "command": ["sh", "/absolute/path/to/filter-feedback.sh", "your-login", "👾 AI Agent"]
+}
+```
+
+Subscribe without a prompt override. The filter drops a complete batch only
+if every event is a new or edited top-level comment by that login and its
+body begins with the marker, with or without Markdown backticks. A batch
+with a marked comment and an unmarked reply passes through unchanged.
+Thread events also pass through: a revision can combine comment edits with
+changes to the thread itself.
+
+Missing or truncated data and batches with `has_more: true` pass through.
+If `jq` fails or is missing, the script writes the original record and exits
+successfully. This cannot protect against poo failing to launch the filter
+or rejecting its output; those failures suspend the feed.
