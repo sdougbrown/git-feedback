@@ -19,7 +19,8 @@ Targets:
 
 Contract:
   Every subcommand writes a JSON envelope with a "status" field to stdout;
-  continuous watch and feed write one record per line. Diagnostics go to stderr.
+  continuous watch and feed write one record per line. filter forwards or
+  drops one feed record. Diagnostics go to stderr.
   Operational errors exit 1, usage errors
   exit 2. Registry and harness callers should key on "status", not the exit
   code. The one exception is opt-in and wait-only: --exit-on-events exits 3

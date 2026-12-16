@@ -7,7 +7,7 @@ modes side by side. It is the reference for harnesses that drive
 
 ## Result contract
 
-Every subcommand except continuous `watch` and `feed` writes exactly one JSON value to stdout. Continuous `watch` writes one envelope per line; `feed` writes feed-protocol records (see "Feed command"). The other exceptions, all
+Every subcommand except continuous `watch`, `feed`, and `filter` writes exactly one JSON value to stdout. Continuous `watch` writes one envelope per line; `feed` writes feed-protocol records (see "Feed command"). `filter` writes zero or one feed record (see "Filter command"). The other exceptions, all
 plain JSON or text on stdout with exit 0: `--help` — on the top level (or
 `help`), on the store command, and on every subcommand (`reconcile --help`,
 `wait --help`, `store reset --help`, …); the root `--version` flag; the
@@ -188,6 +188,24 @@ writes one JSON object per delivered batch to stdout:
 - The envelope contract does not apply to successful output. The command
   reports no status on success; harness callers key on stdout lines, not
   an envelope status.
+
+## Filter command
+
+`filter --author LOGIN [--body-prefix PREFIX] [--body-suffix SUFFIX] [--body-regex PATTERN]`
+reads a single `feed --data` record from stdin through EOF. It does not
+access GitHub, the store, or the feed cursor. Use `feed --include-self`
+if the selected login is the account running the feed.
+
+The command exits 0 with no stdout only when every event in a nonempty,
+complete batch is a top-level comment `initial_observation` or `revision`,
+the authors match the login case-insensitively, and each body matches
+at least one supplied rule. Supply at least one rule; all three flags can
+be repeated or combined. Prefixes and suffixes are literal, with no whitespace
+trimming. Regex uses Go syntax and searches anywhere unless anchored.
+The command forwards all other
+inputs byte for byte, including thread events, malformed records, and
+records over 1 MiB. It does not rewrite records or remove individual events.
+Invalid flags and I/O errors exit nonzero.
 
 ## Inbox cursor
 

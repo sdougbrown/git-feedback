@@ -166,6 +166,17 @@ func buildCommands() []*clicontract.Command {
 			Stream: streamFeed,
 		},
 		{
+			Name:  "filter",
+			Short: "drop a feed record if all comments match",
+			Flags: []clicontract.Flag{
+				{Name: "author", Kind: clicontract.String, Required: true, Usage: "GitHub login to match (case-insensitive)"},
+				{Name: "body-prefix", Kind: clicontract.Repeat, Usage: "literal comment body prefix; repeat to match alternatives"},
+				{Name: "body-suffix", Kind: clicontract.Repeat, Usage: "literal comment body suffix; repeat to match alternatives"},
+				{Name: "body-regex", Kind: clicontract.Repeat, Usage: "Go regular expression to match against the comment body; repeat to match alternatives"},
+			},
+			Stream: streamFilter,
+		},
+		{
 			Name:        "wait",
 			Short:       "block until new events arrive or --timeout elapses (bounded polling)",
 			Positionals: []clicontract.Positional{{Name: "URL", Required: true}},

@@ -37,7 +37,7 @@ func TestManifestCLIRegistryFull(t *testing.T) {
 	var want []string
 	for name := range buildSchema().Commands {
 		switch name {
-		case "feed", "wait", "store", "manifest", "schema", "show":
+		case "feed", "filter", "wait", "store", "manifest", "schema", "show":
 			continue
 		}
 		want = append(want, name)

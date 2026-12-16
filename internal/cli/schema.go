@@ -89,6 +89,7 @@ func buildSchema() *SchemaDoc {
 				"watch":     {StatusEvents, StatusTimeout},
 				// Feed records and manifest documents have no success envelope.
 				"feed":                  {},
+				"filter":                {},
 				"manifest cli-registry": {},
 				"manifest feed":         {},
 				"store path":            {StatusOK},
