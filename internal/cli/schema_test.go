@@ -189,6 +189,7 @@ func TestSchemaCommand(t *testing.T) {
 		"ack":                   {StatusOK},
 		"wait":                  {StatusEvents, StatusTimeout, StatusHeadChange},
 		"feed":                  {},
+		"filter":                {},
 		"manifest cli-registry": {},
 		"manifest feed":         {},
 		"store path":            {StatusOK},

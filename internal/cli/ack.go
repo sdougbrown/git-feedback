@@ -11,7 +11,7 @@ import (
 	"github.com/sdougbrown/git-feedback/internal/store"
 )
 
-// stdin is the reader for --events-from -; tests substitute a buffer.
+// stdin is the CLI input reader; tests substitute a buffer.
 var stdin io.Reader = os.Stdin
 
 // handleAck acknowledges exactly the supplied event IDs for one consumer and

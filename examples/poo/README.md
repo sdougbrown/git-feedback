@@ -47,23 +47,22 @@ observation stream.
 
 The default manifest does not filter records. To opt in, copy `feeds.json`,
 add `--data` to the shell command string, and add this property to the
-`git-feedback` feed. Use git-feedback 0.10.0 or later and put `jq` on the feed's
-`PATH`. Replace the absolute script path, GitHub login, and literal marker.
+`git-feedback` feed. Use a build that includes `git-feedback filter`.
+Replace the GitHub login and literal prefixes with your own.
 
 ```json
 "filter": {
-  "command": ["sh", "/absolute/path/to/filter-feedback.sh", "your-login", "👾 AI Agent"]
+  "command": ["git-feedback", "filter", "--author", "your-login",
+    "--body-prefix", "👾 AI Agent", "--body-prefix", "`👾 AI Agent`"]
 }
 ```
 
 Subscribe without a prompt override. The filter drops a complete batch only
 if every event is a new or edited top-level comment by that login and its
-body begins with the marker, with or without Markdown backticks. A batch
-with a marked comment and an unmarked reply passes through unchanged.
-Thread events also pass through: a revision can combine comment edits with
-changes to the thread itself.
+body starts with one of the supplied prefixes. A batch with a marked
+comment and an unmarked reply passes through unchanged. Thread events also
+pass through: a revision can combine comment edits with changes to the
+thread itself.
 
-Missing or truncated data and batches with `has_more: true` pass through.
-If `jq` fails or is missing, the script writes the original record and exits
-successfully. This cannot protect against poo failing to launch the filter
-or rejecting its output; those failures suspend the feed.
+Missing, malformed, or incomplete data passes through. Poo still suspends
+the feed if it cannot launch the command or rejects its output.
