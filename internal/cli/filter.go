@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -14,15 +16,31 @@ import (
 func streamFilter(_ context.Context, inv Invocation, stdout, _ io.Writer) (any, error) {
 	author := forge.CanonicalAccount(inv.Flags["author"])
 	prefixes := inv.Repeated["body-prefix"]
-	if strings.TrimSpace(author) == "" || len(prefixes) == 0 || slices.Contains(prefixes, "") {
-		return Result{}, &usageError{Message: "filter requires a nonempty --author and one or more nonempty --body-prefix values"}
+	suffixes := inv.Repeated["body-suffix"]
+	patterns := inv.Repeated["body-regex"]
+	if strings.TrimSpace(author) == "" || len(prefixes)+len(suffixes)+len(patterns) == 0 ||
+		slices.Contains(prefixes, "") || slices.Contains(suffixes, "") || slices.Contains(patterns, "") {
+		return Result{}, &usageError{Message: "filter requires a nonempty --author and at least one nonempty --body-prefix, --body-suffix, or --body-regex"}
+	}
+	var regexes []*regexp.Regexp
+	for _, pattern := range patterns {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return Result{}, &usageError{Message: fmt.Sprintf("invalid --body-regex %q: %v", pattern, err)}
+		}
+		regexes = append(regexes, re)
+	}
+	matchesBody := func(body string) bool {
+		return slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(body, prefix) }) ||
+			slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(body, suffix) }) ||
+			slices.ContainsFunc(regexes, func(re *regexp.Regexp) bool { return re.MatchString(body) })
 	}
 	const maxRecord = 1 << 20
 	record, err := io.ReadAll(io.LimitReader(stdin, maxRecord+1))
 	if err != nil {
 		return Result{}, err
 	}
-	if len(record) <= maxRecord && matchesFeedRecord(record, author, prefixes) {
+	if len(record) <= maxRecord && matchesFeedRecord(record, author, matchesBody) {
 		return Result{}, nil
 	}
 	if _, err := stdout.Write(record); err != nil {
@@ -34,16 +52,16 @@ func streamFilter(_ context.Context, inv Invocation, stdout, _ io.Writer) (any, 
 	return Result{}, err
 }
 
-func matchesFeedRecord(record []byte, author string, prefixes []string) bool {
+func matchesFeedRecord(record []byte, author string, matchesBody func(string) bool) bool {
 	var message struct {
 		Data struct {
 			HasMore   *bool `json:"has_more"`
 			Truncated *bool `json:"truncated"`
 			Events    []struct {
-				Kind       string `json:"kind"`
-				ObjectKind string `json:"object_kind"`
-				Author     string `json:"author"`
-				Body       string `json:"body"`
+				Kind       string  `json:"kind"`
+				ObjectKind string  `json:"object_kind"`
+				Author     string  `json:"author"`
+				Body       *string `json:"body"`
 			} `json:"events"`
 		} `json:"data"`
 	}
@@ -56,8 +74,7 @@ func matchesFeedRecord(record []byte, author string, prefixes []string) bool {
 	}
 	for _, event := range d.Events {
 		if event.ObjectKind != string(forge.KindComment) || (event.Kind != store.KindInitialObservation && event.Kind != store.KindRevision) ||
-			forge.CanonicalAccount(event.Author) != author ||
-			!slices.ContainsFunc(prefixes, func(prefix string) bool { return strings.HasPrefix(event.Body, prefix) }) {
+			forge.CanonicalAccount(event.Author) != author || event.Body == nil || !matchesBody(*event.Body) {
 			return false
 		}
 	}
