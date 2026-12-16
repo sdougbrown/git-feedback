@@ -207,6 +207,18 @@ func TestLocalWithoutStreamIsExplicitError(t *testing.T) {
 	}
 }
 
+func TestFeedRejectsUnusableStateDirectory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, diag bytes.Buffer
+	exit := Run([]string{"feed", "--state-dir", file, "--timeout", "200ms", handlerURL}, &out, &diag)
+	if exit != 1 || out.Len() != 0 || !strings.Contains(diag.String(), "create state directory") {
+		t.Fatalf("exit=%d stdout=%q stderr=%q", exit, out.String(), diag.String())
+	}
+}
+
 func TestAmbiguousAccountError(t *testing.T) {
 	dir, st, _ := handlerEnv(t)
 	publishHandler(t, st, "alice")

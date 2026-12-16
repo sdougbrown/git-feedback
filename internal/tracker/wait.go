@@ -134,6 +134,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 		lastAttempt *store.Attempt
 	)
 	for {
+		contended := false
 		if account == "" {
 			// Re-resolve while unknown: a concurrent collector may create
 			// the stream mid-wait, and busy or pre-verification deferred
@@ -142,6 +143,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			if aerr != nil && !isStoreOpenError(aerr) {
 				return WaitResult{}, aerr
 			}
+			contended = aerr != nil
 			if in.StartFeed && len(accounts) > 1 {
 				return WaitResult{}, &AmbiguousAccountError{Accounts: accounts}
 			}
@@ -155,6 +157,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			res, done, err := e.backlog(ctx, eng, target, account, in)
 			switch {
 			case errors.Is(err, errTransientStore):
+				contended = true
 			case err != nil:
 				return WaitResult{}, err
 			case done:
@@ -162,6 +165,17 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			}
 		}
 
+		if contended {
+			// Contention does not prove the stream is missing. Retry the local
+			// read before selecting a baseline or contacting the forge.
+			if err := e.sleepUntil(ctx, clk, clk.Now().Add(storeRetryBackoff)); err != nil {
+				if errors.Is(err, context.DeadlineExceeded) {
+					return e.timeoutResult(eng, target, account, in, lastAttempt), nil
+				}
+				return WaitResult{}, err
+			}
+			continue
+		}
 		remaining := remainingOf(ctx)
 		if in.StartFeed {
 			in.coldFeed = true
@@ -538,7 +552,7 @@ func remainingOf(ctx context.Context) time.Duration {
 // newer-schema store is not transient: it fails fast.
 func isStoreOpenError(err error) bool {
 	var se *store.Error
-	return errors.As(err, &se) && se.Code == store.CodeStore
+	return errors.As(err, &se) && se.Code == store.CodeStore && store.IsLockError(se)
 }
 
 // fatalWaitError reports whether one reconciliation failure must end the

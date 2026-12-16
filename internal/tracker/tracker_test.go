@@ -600,7 +600,7 @@ func TestWaitStoreOpenErrorPlumbing(t *testing.T) {
 		attempts := 0
 		e.eng.OpenStore = func(busy time.Duration) (*store.Store, error) {
 			attempts++
-			return nil, &storeOpenErr{code: "store_error", msg: "lock contention", err: &store.Error{Code: store.CodeStore, Message: "lock contention"}}
+			return nil, &storeOpenErr{code: "store_error", msg: "lock contention", err: &store.Error{Code: store.CodeStore, Message: "database is locked (5) (SQLITE_BUSY)"}}
 		}
 		_, err := e.eng.Wait(ctx, WaitInput{URL: testURL, Consumer: "c"})
 		// Must not fail fast: the store error must not surface directly.
@@ -618,7 +618,7 @@ func TestWaitStoreOpenErrorPlumbing(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		defer cancel()
 		e.eng.OpenStore = func(busy time.Duration) (*store.Store, error) {
-			return nil, &storeOpenErr{code: "store_error", msg: "lock contention", err: &store.Error{Code: store.CodeStore, Message: "lock contention"}}
+			return nil, &storeOpenErr{code: "store_error", msg: "lock contention", err: &store.Error{Code: store.CodeStore, Message: "database is locked (5) (SQLITE_BUSY)"}}
 		}
 		start := time.Now()
 		res, err := e.eng.Wait(ctx, WaitInput{URL: testURL, Consumer: "c"})

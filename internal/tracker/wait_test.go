@@ -67,6 +67,62 @@ func publishBacklog(t *testing.T, e *env) {
 	}
 }
 
+type unlockOnRetry struct {
+	clock.Clock
+	release func()
+}
+
+func (c *unlockOnRetry) After(d time.Duration) <-chan time.Time {
+	c.release()
+	return c.Clock.After(d)
+}
+
+func TestWarmFeedContendedFirstCursor(t *testing.T) {
+	e := newEnv(t)
+	publishBacklog(t, e)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	target, err := github.ParseTarget(testURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.st.Publish(ctx, store.PublishInput{Target: target, Account: "alice", Snapshot: &forge.Snapshot{Head: "h2", CollectedStart: baseTime, CollectedEnd: baseTime}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := e.st.StreamBaseline(ctx, target.ID, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(e.dir, store.Options{BusyTimeout: 5 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	db, err := sql.Open("sqlite", filepath.Join(e.dir, store.DBFilename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	locked := true
+	e.eng.Store = st
+	e.eng.Clock = &unlockOnRetry{Clock: clock.Real{}, release: func() {
+		if locked {
+			if _, err := db.Exec("ROLLBACK"); err != nil {
+				t.Fatal(err)
+			}
+			locked = false
+		}
+	}}
+	res, err := e.eng.Wait(ctx, WaitInput{URL: testURL, StartFeed: true})
+	if err != nil || locked || res.NextCursor != base.Cursor {
+		t.Fatalf("warm feed did not resume at latest baseline: %+v, %v", res, err)
+	}
+}
+
 // runWait runs Wait in a goroutine and returns its outcome; the test fails
 // if Wait is still running after ceiling (a hang, not a result).
 func runWait(t *testing.T, e *env, in WaitInput, ctx context.Context, ceiling time.Duration) (WaitResult, error) {
