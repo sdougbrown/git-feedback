@@ -1,4 +1,4 @@
-.PHONY: build test-bin test test-race vet fmtcheck install verify registry-test
+.PHONY: build test-bin test test-race vet fmtcheck install verify registry-test examples
 
 build:
 	go build -o ./bin/git-feedback ./cmd/git-feedback
@@ -24,6 +24,13 @@ install:
 	go install ./cmd/git-feedback
 
 verify: fmtcheck vet test test-race build
+
+# examples regenerates the committed manifests under examples/ from the
+# manifest commands. The drift tests in internal/manifest fail when the
+# committed files and the renderers disagree; run this after changing either.
+examples: build
+	./bin/git-feedback manifest cli-registry > examples/cli-registry/git-feedback.json
+	./bin/git-feedback manifest feed > examples/poo/feeds.json
 
 # registry-test is the deliberate way to run the cli-registry smoke gate
 # (integration/registry_test.go). It is kept out of verify because it depends
