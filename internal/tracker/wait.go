@@ -133,7 +133,16 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 		session     forge.Session
 		lastAttempt *store.Attempt
 	)
+	localFailure := func(err error) (WaitResult, error) {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return e.timeoutResult(eng, target, account, in, lastAttempt), nil
+		}
+		return WaitResult{}, err
+	}
 	for {
+		if remainingOf(ctx) <= 0 {
+			return e.timeoutResult(eng, target, account, in, lastAttempt), nil
+		}
 		contended := false
 		if account == "" {
 			// Re-resolve while unknown: a concurrent collector may create
@@ -141,7 +150,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			// cycles carry no account to adopt.
 			accounts, aerr := eng.Store.AccountsForTarget(ctx, target.ID)
 			if aerr != nil && !isStoreOpenError(aerr) {
-				return WaitResult{}, aerr
+				return localFailure(aerr)
 			}
 			contended = aerr != nil
 			if in.StartFeed && len(accounts) > 1 {
@@ -159,7 +168,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			case errors.Is(err, errTransientStore):
 				contended = true
 			case err != nil:
-				return WaitResult{}, err
+				return localFailure(err)
 			case done:
 				return res, nil
 			}
@@ -169,10 +178,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			// Contention does not prove the stream is missing. Retry the local
 			// read before selecting a baseline or contacting the forge.
 			if err := e.sleepUntil(ctx, clk, clk.Now().Add(storeRetryBackoff)); err != nil {
-				if errors.Is(err, context.DeadlineExceeded) {
-					return e.timeoutResult(eng, target, account, in, lastAttempt), nil
-				}
-				return WaitResult{}, err
+				return localFailure(err)
 			}
 			continue
 		}
@@ -241,7 +247,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 			switch {
 			case errors.Is(err, errTransientStore):
 			case err != nil:
-				return WaitResult{}, err
+				return localFailure(err)
 			case done:
 				return res, nil
 			}
