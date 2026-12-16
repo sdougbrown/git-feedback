@@ -268,7 +268,7 @@ func streamFeed(ctx context.Context, inv Invocation, stdout, _ io.Writer) (any, 
 		if res.Status == tracker.StatusEvents {
 			first := len(batch) == 0
 			batch = append(batch, res.Events...)
-			hasMore = hasMore || res.HasMore
+			hasMore = res.HasMore
 			cursor = res.NextCursor
 			if debounce == 0 {
 				if err := deliver(); err != nil {

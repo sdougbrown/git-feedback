@@ -157,7 +157,7 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 	publishThreadComment(t, env, dir, "TC2", 2, "a first reply", "rev")
 	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "other")
 
-	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms", "--data")
+	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms", "--data", "--limit", "1")
 	lines := feedLines(t, out)
 	if len(lines) != 1 {
 		t.Fatalf("a two-event burst delivered %d messages, want one coalesced message: %s", len(lines), out)
@@ -171,10 +171,11 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 				ID       string
 				Comments []forge.ThreadComment
 			}
+			HasMore   bool `json:"has_more"`
 			Truncated bool
 		}
 	}
-	if err := json.Unmarshal([]byte(out), &record); err != nil || record.Data.Truncated || len(record.Data.Events) != 2 {
+	if err := json.Unmarshal([]byte(out), &record); err != nil || record.Data.HasMore || record.Data.Truncated || len(record.Data.Events) != 2 {
 		t.Fatalf("incomplete data: %v %s", err, out)
 	}
 	for i, event := range record.Data.Events {
