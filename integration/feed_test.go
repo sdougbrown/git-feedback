@@ -155,15 +155,32 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 	// A burst: two thread revisions land back-to-back, so both are
 	// pending within one debounce window.
 	publishThreadComment(t, env, dir, "TC2", 2, "a first reply", "rev")
-	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "rev")
+	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "other")
 
-	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms")
+	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms", "--data")
 	lines := feedLines(t, out)
 	if len(lines) != 1 {
 		t.Fatalf("a two-event burst delivered %d messages, want one coalesced message: %s", len(lines), out)
 	}
 	if n := feedMessageEvents(t, lines[0]); n != 2 {
 		t.Fatalf("the coalesced message reports %d events, want 2: %s", n, out)
+	}
+	var record struct {
+		Data struct {
+			Events []struct {
+				ID       string
+				Comments []forge.ThreadComment
+			}
+			Truncated bool
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &record); err != nil || record.Data.Truncated || len(record.Data.Events) != 2 {
+		t.Fatalf("incomplete data: %v %s", err, out)
+	}
+	for i, event := range record.Data.Events {
+		if event.ID == "" || len(event.Comments) != 1 || event.Comments[0].Body != []string{"a first reply", "a second reply"}[i] || event.Comments[0].Author != []string{"rev", "other"}[i] {
+			t.Fatalf("wrong comment delta for event %d: %s", i, out)
+		}
 	}
 }
 
@@ -272,6 +289,9 @@ func TestFeedColdStartDeliversProtocolLines(t *testing.T) {
 	var msg map[string]any
 	if err := json.Unmarshal([]byte(line), &msg); err != nil {
 		t.Fatalf("feed line is not one JSON object: %v (%q)", err, line)
+	}
+	if _, ok := msg["data"]; ok {
+		t.Fatal("default feed disclosed structured data")
 	}
 	text, _ := msg["text"].(string)
 	if !strings.Contains(text, "1 new feedback event(s)") || !strings.Contains(text, "revision thread") || !strings.Contains(text, "by rev") {

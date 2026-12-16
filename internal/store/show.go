@@ -71,6 +71,34 @@ func (s *Store) Show(ctx context.Context, in ShowInput) (ShowResult, error) {
 	return ShowResult{Event: ev, Object: obj}, nil
 }
 
+// FeedObject uses the event's snapshot, not the current thread. A batch can
+// include several successive revisions of the same discussion.
+func (s *Store) FeedObject(ctx context.Context, targetID, cursor string, ev Event) (any, error) {
+	c, err := parseStreamCursor(cursor, targetID)
+	if err != nil {
+		return nil, err
+	}
+	streamID, err := s.verifyStreamGeneration(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	shown, err := s.Show(ctx, ShowInput{TargetID: targetID, Account: c.Account, EventID: ev.ID})
+	if err != nil {
+		return nil, err
+	}
+	if thread, ok := shown.Object.(*forge.Thread); ok && ev.Kind == KindRevision {
+		prior, found, err := findPriorThread(ctx, s.db, streamID, parseSnapshotSeq(shown.Event.SnapshotID), thread.ID)
+		if err != nil || !found {
+			return nil, &Error{Code: CodeStore, Message: "prior thread unavailable"}
+		}
+		thread.Comments, _ = threadCommentChanges(prior.Comments, thread.Comments)
+	}
+	if _, err := s.verifyStreamGeneration(ctx, c); err != nil {
+		return nil, err
+	}
+	return shown.Object, nil
+}
+
 // snapshotObject decodes one snapshot body and returns the object of the
 // given kind and ID, or nil when it is absent (or the kind is the synthetic
 // target, which has no feedback content).
