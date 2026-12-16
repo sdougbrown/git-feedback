@@ -159,8 +159,9 @@ func streamFeed(ctx context.Context, inv Invocation, stdout, _ io.Writer) (any, 
 	replay := cursor != ""
 	if !replay {
 		start, err := eng.Wait(ctx, tracker.WaitInput{URL: inv.Args[0], Account: account, StartFeed: true})
-		if errors.Is(err, tracker.ErrAmbiguousAccount) {
-			return Result{}, &statusError{code: "ambiguous_account", message: err.Error()}
+		var ambiguous *tracker.AmbiguousAccountError
+		if errors.As(err, &ambiguous) {
+			return Result{}, ambiguousAccount(target.ID, ambiguous.Accounts)
 		}
 		if err != nil {
 			return Result{}, mapReconcileError(err)

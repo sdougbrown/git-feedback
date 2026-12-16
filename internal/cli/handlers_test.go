@@ -212,6 +212,12 @@ func TestAmbiguousAccountError(t *testing.T) {
 	publishHandler(t, st, "alice")
 	publishHandler(t, st, "bob")
 
+	var out, diag bytes.Buffer
+	exit := Run([]string{"feed", "--state-dir", dir, handlerURL}, &out, &diag)
+	if exit != 1 || out.Len() != 0 || !strings.Contains(diag.String(), "multiple stored accounts (alice, bob) for "+handlerTarget().ID+"; pass --account") {
+		t.Fatalf("ambiguous feed: exit=%d stdout=%q stderr=%q", exit, out.String(), diag.String())
+	}
+
 	code, env, _ := runCLI(t, []string{"inbox", "--consumer", "ci", "--state-dir", dir, handlerURL})
 	if code != 1 {
 		t.Fatalf("exit = %d, want 1", code)

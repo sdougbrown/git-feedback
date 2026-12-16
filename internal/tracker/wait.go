@@ -18,7 +18,13 @@ const (
 	StatusFeedReady = "feed_ready"
 )
 
-var ErrAmbiguousAccount = errors.New("multiple stored accounts for target; pass --account")
+type AmbiguousAccountError struct {
+	Accounts []string
+}
+
+func (*AmbiguousAccountError) Error() string {
+	return "multiple stored accounts for target; pass --account"
+}
 
 // MaxCycleBound is the pinned ceiling on one shared-engine cycle inside a
 // wait, so a hanging remote can never outlive the deadline machinery.
@@ -137,7 +143,7 @@ func (e *Engine) Wait(ctx context.Context, in WaitInput) (WaitResult, error) {
 				return WaitResult{}, aerr
 			}
 			if in.StartFeed && len(accounts) > 1 {
-				return WaitResult{}, ErrAmbiguousAccount
+				return WaitResult{}, &AmbiguousAccountError{Accounts: accounts}
 			}
 			if len(accounts) == 1 {
 				account = accounts[0]
