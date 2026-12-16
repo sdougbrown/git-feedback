@@ -1052,6 +1052,9 @@ func TestWakeTimeCycleCutShortBackoff(t *testing.T) {
 	now := e.clk.Now()
 	got := wakeTime(Result{}, context.DeadlineExceeded, true, e.eng)
 	want := now.Add(busyRetryBackoff)
+	if busy := wakeTime(Result{}, &store.Error{Code: store.CodeLeaseBusy}, false, e.eng); !busy.Equal(want) {
+		t.Fatalf("collection lease contention retries at %v, want %v", busy, want)
+	}
 	if !got.Equal(want) {
 		t.Fatalf("wakeTime(cycleCut) = %v, want %v (short backoff, not the 60s cadence)", got, want)
 	}

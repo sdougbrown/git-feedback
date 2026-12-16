@@ -262,7 +262,8 @@ func wakeTime(res Result, rerr error, cycleCut bool, eng *Engine) time.Time {
 	now := eng.clock().Now()
 	_, _, min := eng.durations()
 	if rerr != nil || res.Status == StatusHeadChange {
-		if cycleCut {
+		var se *store.Error
+		if cycleCut || (errors.As(rerr, &se) && se.Code == store.CodeLeaseBusy) {
 			// The cycle was cut by its bound before any request succeeded;
 			// no cadence advancement was persisted, so retry on the short
 			// backoff instead of the cadence interval.
