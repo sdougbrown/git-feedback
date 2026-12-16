@@ -156,6 +156,7 @@ func buildCommands() []*clicontract.Command {
 			Flags: []clicontract.Flag{
 				{Name: "after", Kind: clicontract.String, Usage: "replay from this watch cursor without touching stored feed state"},
 				{Name: "debounce", Kind: clicontract.String, Usage: "quiet period that coalesces bursts into one message (default 2s; 0 delivers immediately)"},
+				{Name: "data", Kind: clicontract.Bool, Usage: "include event metadata and changed comment bodies in data"},
 				{Name: "limit", Kind: clicontract.String, Usage: "maximum events per batch (1-200)", Default: strconv.Itoa(store.DefaultInboxLimit)},
 				{Name: "timeout", Kind: clicontract.String, Usage: "maximum feed duration; omit to run until stopped"},
 				{Name: "include-self", Kind: clicontract.Bool, Usage: "include events authored by the stream's own account (excluded by default)"},

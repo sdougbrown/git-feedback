@@ -545,12 +545,12 @@ func revisionAuthor(ctx context.Context, tx *sql.Tx, streamID, beforeSeq int64, 
 	if prior.Author != cur.Author || prior.Body != cur.Body || prior.Path != cur.Path {
 		return o.author
 	}
-	authors, removed := threadCommentChanges(prior.Comments, cur.Comments)
-	if removed || len(authors) == 0 {
+	changes, removed := threadCommentChanges(prior.Comments, cur.Comments)
+	if removed || len(changes) == 0 {
 		return o.author
 	}
-	for _, a := range authors {
-		if forge.CanonicalAccount(a) != account {
+	for _, comment := range changes {
+		if forge.CanonicalAccount(comment.Author) != account {
 			return o.author
 		}
 	}
@@ -561,7 +561,9 @@ func revisionAuthor(ctx context.Context, tx *sql.Tx, streamID, beforeSeq int64, 
 // most recent retained snapshot before beforeSeq, walking back past any
 // snapshots that lack it (a reappearance after not_observed). A corrupt body
 // stops the walk as an uncertainty, reported as not found.
-func findPriorThread(ctx context.Context, tx *sql.Tx, streamID, beforeSeq int64, threadID string) (forge.Thread, bool, error) {
+func findPriorThread(ctx context.Context, tx interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, streamID, beforeSeq int64, threadID string) (forge.Thread, bool, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT body FROM snapshots WHERE stream_id = ? AND id < ? ORDER BY id DESC`,
 		streamID, beforeSeq)
@@ -589,9 +591,9 @@ func findPriorThread(ctx context.Context, tx *sql.Tx, streamID, beforeSeq int64,
 
 // threadCommentChanges diffs a thread's comments against their prior state
 // by ID, comparing the fingerprint-relevant fields (author and body). It
-// returns the authors of added and changed comments and whether any prior
+// returns added and changed comments and whether any prior
 // comment was removed.
-func threadCommentChanges(prior, cur []forge.ThreadComment) (authors []string, removed bool) {
+func threadCommentChanges(prior, cur []forge.ThreadComment) (changes []forge.ThreadComment, removed bool) {
 	prev := make(map[string]forge.ThreadComment, len(prior))
 	for _, c := range prior {
 		prev[c.ID] = c
@@ -603,9 +605,9 @@ func threadCommentChanges(prior, cur []forge.ThreadComment) (authors []string, r
 				continue
 			}
 		}
-		authors = append(authors, c.Author)
+		changes = append(changes, c)
 	}
-	return authors, len(prev) > 0
+	return changes, len(prev) > 0
 }
 
 // SnapshotSummary describes a stream's current snapshot for result

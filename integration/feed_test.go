@@ -3,6 +3,7 @@ package integration
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -155,9 +156,9 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 	// A burst: two thread revisions land back-to-back, so both are
 	// pending within one debounce window.
 	publishThreadComment(t, env, dir, "TC2", 2, "a first reply", "rev")
-	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "rev")
+	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "other")
 
-	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms")
+	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms", "--data", "--limit", "1")
 	lines := feedLines(t, out)
 	if len(lines) != 1 {
 		t.Fatalf("a two-event burst delivered %d messages, want one coalesced message: %s", len(lines), out)
@@ -165,28 +166,56 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 	if n := feedMessageEvents(t, lines[0]); n != 2 {
 		t.Fatalf("the coalesced message reports %d events, want 2: %s", n, out)
 	}
+	var record struct {
+		Data struct {
+			Events []struct {
+				ID       string
+				Body     *string
+				Comments []forge.ThreadComment
+			}
+			HasMore   bool `json:"has_more"`
+			Truncated bool
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &record); err != nil || record.Data.HasMore || record.Data.Truncated || len(record.Data.Events) != 2 {
+		t.Fatalf("incomplete data: %v %s", err, out)
+	}
+	for i, event := range record.Data.Events {
+		if event.Body != nil {
+			t.Fatalf("reply-only revision repeated the thread root: %s", out)
+		}
+		if event.ID == "" || len(event.Comments) != 1 || event.Comments[0].Body != []string{"a first reply", "a second reply"}[i] || event.Comments[0].Author != []string{"rev", "other"}[i] {
+			t.Fatalf("wrong comment delta for event %d: %s", i, out)
+		}
+	}
 }
 
 // TestFeedSecondArrivalReArmsWindow: an arrival landing inside the
 // debounce window of a pending batch re-arms the window instead of
 // delivering, so two separate arrivals collapse into one message. This is
 // the re-arm half of the coalescing contract; the burst test above covers
-// one backlog page.
+// two queued pages.
 func TestFeedSecondArrivalReArmsWindow(t *testing.T) {
 	stub := newStub(t)
 	env := feedEnv(fakeGHPath(t), stub.srv.URL)
 	dir := testState(t)
 	seedPublished(t, env, dir)
 
-	// Initialize the stored cursor at the baseline so the run below
-	// delivers only new activity.
-	runOK(t, env, 60*time.Second, append([]string{"feed", testURL, "--timeout", "1s"}, stateArg(dir)...)...)
+	baseline := runOK(t, env, 60*time.Second, append([]string{"baseline", testURL, "--json"}, stateArg(dir)...)...)
+	cursor := stringField(t, baseline, "next_cursor")
 
+	// Queue the first reply before startup. The next verification then
+	// belongs to the debounce wait, not an initial collection. Gate remote
+	// reads so the stale stub thread cannot undo the local replies.
+	publishThreadDelta(t, env, dir, "rev")
+	stub.exhaustGraphQL(5, time.Now().Add(time.Hour))
+	verify := stub.count("verify") + 1
+	release := stub.hangVerification()
 	feedCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	feedBin := filepath.Join(repoRoot, "bin", "git-feedback-test")
 	feedArgs := append([]string{
-		"feed", testURL, "--timeout", "8s", "--debounce", "1500ms",
+		"feed", testURL, "--after", cursor, "--timeout", "8s", "--debounce", "1500ms",
 	}, stateArg(dir)...)
 	feedCmd := exec.CommandContext(feedCtx, feedBin, feedArgs...)
 	feedCmd.Env = env
@@ -199,13 +228,9 @@ func TestFeedSecondArrivalReArmsWindow(t *testing.T) {
 	}
 	reader := bufio.NewReader(feedOut)
 
-	// The first revision arrives and opens a 1.5s window. The second — a
-	// distinct comment — lands inside that window (the stub's collection
-	// cadence is 100ms in this test's environment), so the delivery must
-	// wait for quiet and carry both revisions as one message.
-	publishThreadDelta(t, env, dir, "rev")
-	time.Sleep(600 * time.Millisecond)
+	stub.waitForCount(t, "verify", verify)
 	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "rev")
+	close(release)
 
 	line, err := reader.ReadString('\n')
 	if err != nil {
@@ -287,6 +312,9 @@ func TestFeedColdStartDeliversProtocolLines(t *testing.T) {
 	if err := json.Unmarshal([]byte(line), &msg); err != nil {
 		t.Fatalf("feed line is not one JSON object: %v (%q)", err, line)
 	}
+	if _, ok := msg["data"]; ok {
+		t.Fatal("default feed disclosed structured data")
+	}
 	text, _ := msg["text"].(string)
 	if !strings.Contains(text, "1 new feedback event(s)") || !strings.Contains(text, "revision thread") || !strings.Contains(text, "by rev") {
 		t.Fatalf("feed message text = %q", text)
@@ -329,6 +357,45 @@ func TestFeedCursorResumesWithoutReplay(t *testing.T) {
 	out = runFeed(t, env, dir, "--timeout", "1s")
 	if n := len(feedLines(t, out)); n != 0 {
 		t.Fatalf("third run delivered %d message(s), want none", n)
+	}
+}
+
+func TestFeedDataReplayFromFirstEvent(t *testing.T) {
+	stub := newStub(t)
+	env := feedEnv(fakeGHPath(t), stub.srv.URL)
+	dir := testState(t)
+	seedPublished(t, env, dir)
+	baseline := runOK(t, env, 60*time.Second, append([]string{"baseline", testURL}, stateArg(dir)...)...)
+	// Preserve the stream generation but replay from before its initial observation.
+	raw, err := base64.RawURLEncoding.DecodeString(stringField(t, baseline, "next_cursor"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pos map[string]any
+	if err := json.Unmarshal(raw, &pos); err != nil {
+		t.Fatal(err)
+	}
+	pos["after"] = 0
+	raw, err = json.Marshal(pos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runFeed(t, env, dir, "--after", base64.RawURLEncoding.EncodeToString(raw), "--data", "--debounce", "0", "--timeout", "1s")
+	var record struct {
+		Data struct {
+			Truncated bool
+			Events    []struct {
+				Kind string `json:"object_kind"`
+				Body string
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &record); err != nil {
+		t.Fatal(err)
+	}
+	items := record.Data.Events
+	if record.Data.Truncated || len(items) != 2 || items[0].Kind != "target" || items[1].Kind != "thread" || items[1].Body != "please fix" {
+		t.Fatalf("incomplete replay: %s", out)
 	}
 }
 

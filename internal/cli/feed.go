@@ -101,8 +101,11 @@ func feedMessageText(target forge.Target, events []store.Event, hasMore bool) st
 // one JSON object with the message text. `from` stays unset; the feed name
 // already identifies the origin, and per-event author lines carry the
 // authorship a sender-aware filter needs.
-func feedMessage(target forge.Target, events []store.Event, hasMore bool) (string, error) {
-	b, err := json.Marshal(map[string]string{"text": feedMessageText(target, events, hasMore)})
+func feedMessage(target forge.Target, events []store.Event, hasMore bool, data *feedData) (string, error) {
+	b, err := json.Marshal(struct {
+		Text string    `json:"text"`
+		Data *feedData `json:"data,omitempty"`
+	}{feedMessageText(target, events, hasMore), data})
 	if err != nil {
 		return "", err
 	}
@@ -185,7 +188,11 @@ func streamFeed(ctx context.Context, inv Invocation, stdout, _ io.Writer) (any, 
 		dwellEnd time.Time
 	)
 	deliver := func() error {
-		line, err := feedMessage(target, batch, hasMore)
+		var data *feedData
+		if inv.Bools["data"] {
+			data = loadFeedData(inv, clk, target.ID, cursor, batch, hasMore)
+		}
+		line, err := feedMessage(target, batch, hasMore, data)
 		if err != nil {
 			return &statusError{code: "internal", message: err.Error()}
 		}
@@ -234,7 +241,7 @@ func streamFeed(ctx context.Context, inv Invocation, stdout, _ io.Writer) (any, 
 		if res.Status == tracker.StatusEvents {
 			first := len(batch) == 0
 			batch = append(batch, res.Events...)
-			hasMore = hasMore || res.HasMore
+			hasMore = res.HasMore
 			cursor = res.NextCursor
 			if debounce == 0 {
 				if err := deliver(); err != nil {
