@@ -189,22 +189,28 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 // debounce window of a pending batch re-arms the window instead of
 // delivering, so two separate arrivals collapse into one message. This is
 // the re-arm half of the coalescing contract; the burst test above covers
-// one backlog page.
+// two queued pages.
 func TestFeedSecondArrivalReArmsWindow(t *testing.T) {
 	stub := newStub(t)
 	env := feedEnv(fakeGHPath(t), stub.srv.URL)
 	dir := testState(t)
 	seedPublished(t, env, dir)
 
-	// Initialize the stored cursor at the baseline so the run below
-	// delivers only new activity.
-	runOK(t, env, 60*time.Second, append([]string{"feed", testURL, "--timeout", "1s"}, stateArg(dir)...)...)
+	baseline := runOK(t, env, 60*time.Second, append([]string{"baseline", testURL, "--json"}, stateArg(dir)...)...)
+	cursor := stringField(t, baseline, "next_cursor")
 
+	// Queue the first reply before startup. The next verification then
+	// belongs to the debounce wait, not an initial collection. Gate remote
+	// reads so the stale stub thread cannot undo the local replies.
+	publishThreadDelta(t, env, dir, "rev")
+	stub.exhaustGraphQL(5, time.Now().Add(time.Hour))
+	verify := stub.count("verify") + 1
+	release := stub.hangVerification()
 	feedCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	feedBin := filepath.Join(repoRoot, "bin", "git-feedback-test")
 	feedArgs := append([]string{
-		"feed", testURL, "--timeout", "8s", "--debounce", "1500ms",
+		"feed", testURL, "--after", cursor, "--timeout", "8s", "--debounce", "1500ms",
 	}, stateArg(dir)...)
 	feedCmd := exec.CommandContext(feedCtx, feedBin, feedArgs...)
 	feedCmd.Env = env
@@ -217,13 +223,9 @@ func TestFeedSecondArrivalReArmsWindow(t *testing.T) {
 	}
 	reader := bufio.NewReader(feedOut)
 
-	// The first revision arrives and opens a 1.5s window. The second — a
-	// distinct comment — lands inside that window (the stub's collection
-	// cadence is 100ms in this test's environment), so the delivery must
-	// wait for quiet and carry both revisions as one message.
-	publishThreadDelta(t, env, dir, "rev")
-	time.Sleep(600 * time.Millisecond)
+	stub.waitForCount(t, "verify", verify)
 	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "rev")
+	close(release)
 
 	line, err := reader.ReadString('\n')
 	if err != nil {
