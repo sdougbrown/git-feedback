@@ -18,6 +18,7 @@ import (
 
 	"github.com/sdougbrown/cli-contract"
 
+	"github.com/sdougbrown/git-feedback/internal/manifest"
 	"github.com/sdougbrown/git-feedback/internal/store"
 )
 
@@ -209,7 +210,7 @@ func buildCommands() []*clicontract.Command {
 					Short: "print the CLI-registry manifest",
 					Flags: []clicontract.Flag{
 						{Name: "set", Kind: clicontract.String, Usage: "tool subset to emit: ack-wait (reconcile, inbox, ack) or cursor-watch (reconcile, baseline, watch); omitted emits the full set"},
-						{Name: "executable", Kind: clicontract.String, Usage: "executable the emitted commands invoke", Default: "git-feedback"},
+						{Name: "executable", Kind: clicontract.String, Usage: "executable the emitted commands invoke", Default: manifest.DefaultExecutable},
 					},
 					Stream: handleManifestCLIRegistry,
 				},
@@ -217,8 +218,8 @@ func buildCommands() []*clicontract.Command {
 					Name:  "feed",
 					Short: "print the feed manifest",
 					Flags: []clicontract.Flag{
-						{Name: "executable", Kind: clicontract.String, Usage: "executable the emitted feed command invokes", Default: "git-feedback"},
-						{Name: "debounce", Kind: clicontract.String, Usage: "quiet period baked into the feed command; 0 delivers immediately", Default: "2s"},
+						{Name: "executable", Kind: clicontract.String, Usage: "executable the emitted feed command invokes", Default: manifest.DefaultExecutable},
+						{Name: "debounce", Kind: clicontract.String, Usage: "quiet period baked into the feed command; 0 delivers immediately", Default: manifest.DefaultDebounce},
 					},
 					Stream: handleManifestFeed,
 				},

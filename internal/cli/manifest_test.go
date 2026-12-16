@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,14 @@ func parseManifestTools(t *testing.T, argv ...string) (map[string]any, string) {
 // matching the committed example.
 func TestManifestCLIRegistryFull(t *testing.T) {
 	tools, _ := parseManifestTools(t, "manifest", "cli-registry")
-	want := []string{"reconcile", "snapshot", "inbox", "baseline", "watch", "ack"}
+	var want []string
+	for name := range buildSchema().Commands {
+		switch name {
+		case "feed", "wait", "store", "manifest", "schema", "show":
+			continue
+		}
+		want = append(want, name)
+	}
 	if len(tools) != len(want) {
 		t.Fatalf("full manifest tools = %v, want %v", tools, want)
 	}
@@ -112,8 +120,9 @@ func TestManifestFeed(t *testing.T) {
 	if !ok {
 		t.Fatalf("manifest has no git-feedback feed: %v", document.Feeds)
 	}
-	if want := "exec \"$1\" feed \"$GIT_FEEDBACK_URL\" --include-self --debounce 2s"; len(feed.Command) != 5 || feed.Command[2] != want || feed.Command[4] != "git-feedback" {
-		t.Errorf("feed command = %v, want command[2] = %q", feed.Command, want)
+	want := []string{"sh", "-c", `exec "$1" feed "$GIT_FEEDBACK_URL" --include-self --debounce ` + feedDefaultDebounce.String(), "git-feedback", "git-feedback"}
+	if !slices.Equal(feed.Command, want) {
+		t.Errorf("feed command = %q, want %q", feed.Command, want)
 	}
 }
 
