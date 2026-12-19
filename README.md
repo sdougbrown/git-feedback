@@ -11,6 +11,20 @@ resolved, fixes are correct, or a reviewer has finished.
 
 ## Install
 
+### Homebrew (macOS)
+
+```sh
+brew install sdougbrown/tap/git-feedback
+```
+
+### mise (macOS and Linux)
+
+```sh
+mise use -g github:sdougbrown/git-feedback
+```
+
+### Install script (macOS and Linux)
+
 Install the latest release binary (no Go toolchain required):
 
 ```sh
@@ -20,6 +34,12 @@ curl -fsSL https://raw.githubusercontent.com/sdougbrown/git-feedback/main/instal
 The script detects your platform, downloads the release archive from GitHub
 Releases, and installs to `~/.local/bin` (override with `BINDIR=/path bash
 install.sh`).
+
+### Linux packages (`.deb` / `.rpm`)
+
+Download `.deb` or `.rpm` packages from [GitHub Releases](https://github.com/sdougbrown/git-feedback/releases/latest).
+
+### Build from source
 
 Or build from source (requires Go 1.26 or later):
 
