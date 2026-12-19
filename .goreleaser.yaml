@@ -62,7 +62,7 @@ nfpms:
     package_name: git-feedback
     vendor: sdougbrown
     homepage: https://github.com/sdougbrown/git-feedback
-    maintainer: Doug Brown <https://github.com/sdougbrown>
+    maintainer: Doug Brown <doug@github.douggo.com>
     description: Collect and watch GitHub PR and issue feedback
     license: Apache-2.0
     formats:
