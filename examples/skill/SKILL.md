@@ -18,6 +18,8 @@ envelope field below is not enough.
 
 Check `git-feedback --version` and select one path:
 
+- **0.9.0 or later:** the cursor path below, plus harness feeds (`feed`) for
+  long-lived watching.
 - **0.8.0 or later:** use the cursor path below. The inbox/ack path remains
   available when a consumer needs selective or out-of-order acknowledgements.
 - **0.5.0 through 0.7.x:** use the legacy inbox/ack path below. The optional
@@ -95,11 +97,9 @@ monitoring is still needed. A harness that can inspect only process exit codes
 cannot distinguish a batch from a timeout: both exit 0. Use the legacy
 `wait --exit-on-events` path for that harness instead.
 
-A harness that runs long-lived feed processes (poo command feeds) uses
-`git-feedback feed <URL>` instead of `watch`: the cursor is managed in the
-store, and each delivered batch arrives as one JSON feed message on stdout.
-See the harness's feed manifest — the shipped poo manifest lives in
-`examples/poo/feeds.json`.
+On 0.9.0 or later, a harness that runs long-lived processes (poo command
+feeds, Claude Code's Monitor tool) uses `git-feedback feed <URL>` instead of
+repeated watches. See "Harness feeds" below.
 
 | `status` | Action |
 |---|---|
@@ -127,6 +127,75 @@ when `attempt.at` is later than the last mutation; a `deferred` result is not
 sufficient. Inspect the closing snapshot for unresolved findings and process
 new events from the saved cursor before claiming coverage. Do not replace that
 cursor with a fresh baseline cursor without inspecting the intervening events.
+
+## Harness feeds: 0.9.0 and later
+
+To stay on a target until feedback lands, run `git-feedback feed <URL>` under
+the harness instead of re-arming watches. The CLI stores the feed's position
+per target and account. It advances that position after each delivery and
+resumes from it on restart.
+
+Each delivered batch is one stdout line, `{"text": "..."}`. The text gives the
+event count, then up to 10 event lines with each event's ID, kind, author, and
+object URL. A larger batch ends with `… and N more`, which names no IDs. The
+`--debounce` window (default 2s) coalesces a burst into one line.
+
+Rules for every harness:
+
+- **One feed per target.** Two feeds on the same target and account each
+  deliver every event, and whichever writes last sets the restart position.
+- **Do not use `--after` for a live feed.** `--after` replays from an explicit
+  cursor without saving the position. Feed messages carry no cursor, so a
+  restarted feed cannot resume.
+- **Reconcile, arm the feed, then run the first pass.** On a target never
+  collected, the feed exits 1 with `no initialized stream … run reconcile
+  first`. The first feed run starts at the stream's newest event and skips
+  earlier ones. Run the cursor path's first pass after the feed starts, so its
+  snapshot covers everything the feed skipped. Event IDs identify overlap.
+- **The feed's position is not an ack.** There is nothing to acknowledge and no
+  cursor file to keep. Handle a delivery as a pass read: `show --event <ID>`
+  for each listed event, record findings, then act.
+- **`… and N more` means the feed already advanced past unlisted events.** No
+  restart delivers them again. Reconcile and export a new snapshot (the cursor
+  path's first pass) to read the current state.
+
+### poo command feeds
+
+[poo](https://poo.douggo.com) is an agent harness that runs command feeds
+beside a session. `examples/poo/` ships a feed manifest and setup notes.
+Subscribe with the target URL as the scope; poo restarts the feed with backoff
+if it exits. The manifest passes `--include-self`, so the agent's own comments
+reach the feed. The subscription's sender-aware filter then decides which
+messages to drop.
+
+### Claude Code Monitor
+
+The Monitor tool turns each stdout line of a command into a notification. It
+kills the command after at most 30 minutes. Arm it with the bare feed command
+and a 30-minute `timeout_ms`:
+
+```bash
+git-feedback feed <URL> --timeout 29m --skip-empty-reviews --skip-head-changed 2>&1
+```
+
+- `--timeout 29m` ends the feed just before Monitor's cap. When the feed reaches
+  its own deadline, it delivers any batch still in its debounce window and then
+  exits 0. If Monitor kills the feed first, the batch is not lost. The feed
+  saves its position only after writing a line, so the next run delivers the
+  batch again. Event IDs identify the repeat.
+- `2>&1` is required. A fatal error goes to stderr and leaves stdout empty, and
+  only stdout lines notify.
+- Do not pipe the output. A pipeline's exit status is its last command's, so
+  `| jq -r .text` hides the feed's exit code.
+- Leave `--include-self` off. Monitor has no sender-aware filter, so the CLI's
+  default self filter is the one you want.
+- `--skip-head-changed` keeps your own pushes from waking you, but a reviewer's
+  push without a comment also stays silent. Drop the flag when nothing else in
+  the workflow tracks head movement.
+- While monitoring is still needed, re-arm with the same command when the
+  monitor expires or the feed exits 0. On a nonzero exit, read the error line.
+  Stop on auth, not-found, or account-mismatch errors.
+- Each re-arm costs a turn every 30 minutes, even when nothing arrived.
 
 ## Legacy inbox/ack path: 0.5.0 through 0.7.x
 
