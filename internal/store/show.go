@@ -98,6 +98,11 @@ func (s *Store) WalkFeedObjects(ctx context.Context, targetID, cursor string, ba
 	return err
 }
 
+type FeedThread struct {
+	*forge.Thread
+	RepliesOnly bool
+}
+
 func (s *Store) feedObject(ctx context.Context, streamID int64, ev Event) (any, error) {
 	snapSeq := parseSnapshotSeq(ev.SnapshotID)
 	obj, err := s.snapshotObject(ctx, streamID, snapSeq, forge.Kind(ev.ObjectKind), ev.ObjectID)
@@ -107,17 +112,25 @@ func (s *Store) feedObject(ctx context.Context, streamID int64, ev Event) (any, 
 	if obj == nil {
 		return nil, &Error{Code: CodeStore, Message: "event object unavailable"}
 	}
-	if thread, ok := obj.(*forge.Thread); ok && ev.Kind == KindRevision {
-		prior, found, err := findPriorThread(ctx, s.db, streamID, snapSeq, thread.ID)
-		if err != nil || !found {
+	thread, ok := obj.(*forge.Thread)
+	if !ok {
+		return obj, nil
+	}
+	result := &FeedThread{Thread: thread}
+	if ev.Kind == KindRevision {
+		prior, immediate, err := findPriorThread(ctx, s.db, streamID, snapSeq, thread.ID)
+		if err != nil || prior == nil {
 			return nil, &Error{Code: CodeStore, Message: "prior thread unavailable"}
 		}
-		thread.Comments, _ = threadCommentChanges(prior.Comments, thread.Comments)
+		changes, removed := threadCommentChanges(prior.Comments, thread.Comments)
+		result.RepliesOnly = immediate && !removed && len(changes) > 0 &&
+			prior.ResolutionState == thread.ResolutionState && sameThreadRoot(prior, thread)
+		thread.Comments = changes
 		if prior.Body == thread.Body && prior.Author == thread.Author {
 			thread.Body = ""
 		}
 	}
-	return obj, nil
+	return result, nil
 }
 
 // snapshotObject decodes one snapshot body and returns the object of the

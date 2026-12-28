@@ -88,7 +88,7 @@ func publishThreadDelta(t *testing.T, env []string, dir, author string) {
 // republishes it under the same head. The delta is exactly one thread
 // revision — no head_changed or not_observed side events — so feed
 // assertions count what they mean to count.
-func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64, body, author string) {
+func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64, body, author string, edits ...func(*forge.Thread)) {
 	t.Helper()
 	baseline := runOK(t, env, 60*time.Second, append([]string{"baseline", testURL, "--json"}, stateArg(dir)...)...)
 	var sum struct {
@@ -117,6 +117,9 @@ func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64
 		ID: id, DatabaseID: dbid, URL: testURL + "#discussion_" + id,
 		Author: author, Body: body, CreatedAt: time.Now().UTC(),
 	})
+	for _, edit := range edits {
+		edit(&export.Threads[0])
+	}
 	target, err := github.ParseTarget(testURL)
 	if err != nil {
 		t.Fatal(err)
@@ -140,6 +143,32 @@ func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64
 	}
 }
 
+func TestFilterPreservesMixedThreadChanges(t *testing.T) {
+	for name, edit := range map[string]func(*forge.Thread){
+		"path":    func(th *forge.Thread) { th.Path = "moved.go" },
+		"removal": func(th *forge.Thread) { th.Comments = th.Comments[1:] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			stub := newStub(t)
+			env := feedEnv(fakeGHPath(t), stub.srv.URL)
+			dir := testState(t)
+			seedPublished(t, env, dir)
+			publishThreadComment(t, env, dir, "TC2", 2, "earlier", "rev")
+			runFeed(t, env, dir, "--timeout", "1s")
+			publishThreadComment(t, env, dir, "TC3", 3, "bot: fixed", "agent", edit)
+			out := runFeed(t, env, dir, "--timeout", "3s", "--debounce", "200ms", "--data")
+			if !strings.Contains(out, "bot: fixed") {
+				t.Fatalf("missing marked reply: %s", out)
+			}
+			cmd := exec.CommandContext(t.Context(), filepath.Join(repoRoot, "bin", "git-feedback-test"), "filter", "--author", "agent", "--body-prefix", "bot:")
+			cmd.Stdin = strings.NewReader(out)
+			if got, err := cmd.Output(); err != nil || string(got) != out {
+				t.Fatalf("filter: %v, got %q, want %q", err, got, out)
+			}
+		})
+	}
+}
+
 // TestFeedBurstCoalescesIntoOneMessage: a burst of events is coalesced
 // into one delivered message — the debounce behavior docs/contract.md pins
 // as the feed's headline delivery promise to a harness.
@@ -155,7 +184,7 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 
 	// A burst: two thread revisions land back-to-back, so both are
 	// pending within one debounce window.
-	publishThreadComment(t, env, dir, "TC2", 2, "a first reply", "rev")
+	publishThreadComment(t, env, dir, "TC2", 2, "a first reply", "rev", func(th *forge.Thread) { th.IsOutdated = !th.IsOutdated })
 	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "other")
 
 	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms", "--data", "--limit", "1")
@@ -169,9 +198,10 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 	var record struct {
 		Data struct {
 			Events []struct {
-				ID       string
-				Body     *string
-				Comments []forge.ThreadComment
+				ID          string
+				Body        *string
+				RepliesOnly bool `json:"replies_only"`
+				Comments    []forge.ThreadComment
 			}
 			HasMore   bool `json:"has_more"`
 			Truncated bool
@@ -184,7 +214,7 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 		if event.Body != nil {
 			t.Fatalf("reply-only revision repeated the thread root: %s", out)
 		}
-		if event.ID == "" || len(event.Comments) != 1 || event.Comments[0].Body != []string{"a first reply", "a second reply"}[i] || event.Comments[0].Author != []string{"rev", "other"}[i] {
+		if !event.RepliesOnly || event.ID == "" || len(event.Comments) != 1 || event.Comments[0].Body != []string{"a first reply", "a second reply"}[i] || event.Comments[0].Author != []string{"rev", "other"}[i] {
 			t.Fatalf("wrong comment delta for event %d: %s", i, out)
 		}
 	}

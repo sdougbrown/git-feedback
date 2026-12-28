@@ -52,16 +52,23 @@ func streamFilter(_ context.Context, inv Invocation, stdout, _ io.Writer) (any, 
 	return Result{}, err
 }
 
+type filterComment struct {
+	Author string  `json:"author"`
+	Body   *string `json:"body"`
+}
+
 func matchesFeedRecord(record []byte, author string, matchesBody func(string) bool) bool {
 	var message struct {
 		Data struct {
 			HasMore   *bool `json:"has_more"`
 			Truncated *bool `json:"truncated"`
 			Events    []struct {
-				Kind       string  `json:"kind"`
-				ObjectKind string  `json:"object_kind"`
-				Author     string  `json:"author"`
-				Body       *string `json:"body"`
+				Kind       string `json:"kind"`
+				ObjectKind string `json:"object_kind"`
+				filterComment
+				ResolutionState string          `json:"resolution_state"`
+				RepliesOnly     bool            `json:"replies_only"`
+				Comments        []filterComment `json:"comments"`
 			} `json:"events"`
 		} `json:"data"`
 	}
@@ -72,9 +79,25 @@ func matchesFeedRecord(record []byte, author string, matchesBody func(string) bo
 	if d.HasMore == nil || *d.HasMore || d.Truncated == nil || *d.Truncated || len(d.Events) == 0 {
 		return false
 	}
+	matches := func(c filterComment) bool {
+		return forge.CanonicalAccount(c.Author) == author && c.Body != nil && matchesBody(*c.Body)
+	}
 	for _, event := range d.Events {
-		if event.ObjectKind != string(forge.KindComment) || (event.Kind != store.KindInitialObservation && event.Kind != store.KindRevision) ||
-			forge.CanonicalAccount(event.Author) != author || event.Body == nil || !matchesBody(*event.Body) {
+		switch forge.Kind(event.ObjectKind) {
+		case forge.KindComment:
+			if (event.Kind != store.KindInitialObservation && event.Kind != store.KindRevision) || !matches(event.filterComment) {
+				return false
+			}
+		case forge.KindThread:
+			if event.Kind != store.KindRevision || !event.RepliesOnly || event.ResolutionState != "unresolved" || event.Body != nil || len(event.Comments) == 0 {
+				return false
+			}
+			for _, reply := range event.Comments {
+				if !matches(reply) {
+					return false
+				}
+			}
+		default:
 			return false
 		}
 	}
