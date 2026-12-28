@@ -184,7 +184,7 @@ func TestFeedBurstCoalescesIntoOneMessage(t *testing.T) {
 
 	// A burst: two thread revisions land back-to-back, so both are
 	// pending within one debounce window.
-	publishThreadComment(t, env, dir, "TC2", 2, "a first reply", "rev")
+	publishThreadComment(t, env, dir, "TC2", 2, "a first reply", "rev", func(th *forge.Thread) { th.IsOutdated = !th.IsOutdated })
 	publishThreadComment(t, env, dir, "TC3", 3, "a second reply", "other")
 
 	out := runFeed(t, env, dir, "--timeout", "5s", "--debounce", "500ms", "--data", "--limit", "1")

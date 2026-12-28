@@ -542,7 +542,7 @@ func revisionAuthor(ctx context.Context, tx *sql.Tx, streamID, beforeSeq int64, 
 	if err != nil || prior == nil {
 		return o.author
 	}
-	if prior.Author != cur.Author || prior.Body != cur.Body || prior.Path != cur.Path {
+	if !sameThreadRoot(prior, &cur) {
 		return o.author
 	}
 	changes, removed := threadCommentChanges(prior.Comments, cur.Comments)
@@ -555,6 +555,10 @@ func revisionAuthor(ctx context.Context, tx *sql.Tx, streamID, beforeSeq int64, 
 		}
 	}
 	return account
+}
+
+func sameThreadRoot(a, b *forge.Thread) bool {
+	return a.Author == b.Author && a.Body == b.Body && a.Path == b.Path
 }
 
 // findPriorThread returns the thread with the given ID as it appeared in the

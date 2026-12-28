@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"time"
 
 	"github.com/sdougbrown/git-feedback/internal/forge"
@@ -124,8 +123,8 @@ func (s *Store) feedObject(ctx context.Context, streamID int64, ev Event) (any, 
 			return nil, &Error{Code: CodeStore, Message: "prior thread unavailable"}
 		}
 		changes, removed := threadCommentChanges(prior.Comments, thread.Comments)
-		prior.Comments = thread.Comments
-		result.RepliesOnly = immediate && !removed && len(changes) > 0 && reflect.DeepEqual(prior, thread)
+		result.RepliesOnly = immediate && !removed && len(changes) > 0 &&
+			prior.ResolutionState == thread.ResolutionState && sameThreadRoot(prior, thread)
 		thread.Comments = changes
 		if prior.Body == thread.Body && prior.Author == thread.Author {
 			thread.Body = ""

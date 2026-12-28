@@ -199,7 +199,9 @@ if the selected login is the account running the feed.
 The command exits 0 with no stdout only when every event in a nonempty,
 complete batch is a new or edited top-level comment or a reply-only
 revision of an unresolved thread. `feed --data` sets `replies_only: true`
-only when replies changed without removals or changes to the thread itself.
+only when the thread was present in the immediately preceding snapshot
+and replies were added or edited. Removals and changes to the root author,
+body, path or resolution state prevent the flag. Reappearing threads never qualify.
 Without that flag, thread events pass through. Each comment or changed
 reply must match the login case-insensitively and at least one body rule.
 Supply at least one rule; all three flags can
