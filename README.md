@@ -33,7 +33,8 @@ curl -fsSL https://raw.githubusercontent.com/sdougbrown/git-feedback/main/instal
 
 The script detects your platform, downloads the release archive from GitHub
 Releases, and installs to `~/.local/bin` (override with `BINDIR=/path bash
-install.sh`).
+install.sh`). When `gh` is on `PATH` and no `feedback` alias exists, it also
+sets the `gh feedback` alias.
 
 ### Linux packages (`.deb` / `.rpm`)
 
@@ -74,6 +75,16 @@ Both forms are equivalent; `git feedback` is resolved by Git to the
 intercepts `git feedback --help` before it reaches the tool). Harnesses and
 agents can parse the interface instead: `git-feedback schema` prints the
 commands, flags, exit codes, and envelope shape as one JSON document.
+
+A `gh` alias adds a `gh feedback` form:
+
+```sh
+gh alias set feedback '!exec git-feedback "$@"'
+```
+
+The `"$@"` forwards every argument; without it `gh feedback` drops them. The
+alias requires `git-feedback` on `PATH`. Unlike `git feedback --help`,
+`gh feedback --help` reaches the tool.
 
 ```
 git-feedback reconcile <URL> [--head <SHA>] [--account <LOGIN>] [--state-dir <DIR>] [--json]

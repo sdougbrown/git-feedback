@@ -109,6 +109,18 @@ install -m 0755 "${TMPDIR}/git-feedback" "${BINDIR}/git-feedback"
 
 info "installed git-feedback ${TAG} → ${BINDIR}/git-feedback"
 
+# --- optional gh alias ----------------------------------------------------
+
+if command -v gh >/dev/null 2>&1; then
+  if gh alias set feedback '!exec git-feedback "$@"' >/dev/null 2>&1; then
+    info "set gh alias: gh feedback"
+  elif gh alias list 2>/dev/null | grep -q '^feedback:'; then
+    info "gh alias feedback already exists; leaving it unchanged (use gh alias set --clobber to replace)"
+  else
+    info "gh alias feedback not set; run: gh alias set feedback '!exec git-feedback \"\$@\"'"
+  fi
+fi
+
 # --- path hint ------------------------------------------------------------
 
 case ":${PATH}:" in
