@@ -36,7 +36,10 @@ func loadFeedData(inv Invocation, clk clock.Clock, targetID, cursor string, batc
 			item["body"] = v.Body
 		case *forge.Review:
 			item["body"], item["state"] = v.Body, v.State
-		case *forge.Thread:
+		case *store.FeedThread:
+			if v.RepliesOnly {
+				item["replies_only"] = true
+			}
 			if v.Body != "" {
 				item["body"] = v.Body
 			}

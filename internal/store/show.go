@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/sdougbrown/git-feedback/internal/forge"
@@ -98,6 +99,11 @@ func (s *Store) WalkFeedObjects(ctx context.Context, targetID, cursor string, ba
 	return err
 }
 
+type FeedThread struct {
+	*forge.Thread
+	RepliesOnly bool
+}
+
 func (s *Store) feedObject(ctx context.Context, streamID int64, ev Event) (any, error) {
 	snapSeq := parseSnapshotSeq(ev.SnapshotID)
 	obj, err := s.snapshotObject(ctx, streamID, snapSeq, forge.Kind(ev.ObjectKind), ev.ObjectID)
@@ -107,17 +113,25 @@ func (s *Store) feedObject(ctx context.Context, streamID int64, ev Event) (any, 
 	if obj == nil {
 		return nil, &Error{Code: CodeStore, Message: "event object unavailable"}
 	}
-	if thread, ok := obj.(*forge.Thread); ok && ev.Kind == KindRevision {
+	thread, ok := obj.(*forge.Thread)
+	if !ok {
+		return obj, nil
+	}
+	result := &FeedThread{Thread: thread}
+	if ev.Kind == KindRevision {
 		prior, found, err := findPriorThread(ctx, s.db, streamID, snapSeq, thread.ID)
 		if err != nil || !found {
 			return nil, &Error{Code: CodeStore, Message: "prior thread unavailable"}
 		}
-		thread.Comments, _ = threadCommentChanges(prior.Comments, thread.Comments)
+		changes, removed := threadCommentChanges(prior.Comments, thread.Comments)
+		prior.Comments = thread.Comments
+		result.RepliesOnly = !removed && len(changes) > 0 && reflect.DeepEqual(prior, *thread)
+		thread.Comments = changes
 		if prior.Body == thread.Body && prior.Author == thread.Author {
 			thread.Body = ""
 		}
 	}
-	return obj, nil
+	return result, nil
 }
 
 // snapshotObject decodes one snapshot body and returns the object of the

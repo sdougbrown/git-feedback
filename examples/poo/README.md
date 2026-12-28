@@ -58,11 +58,10 @@ Replace the GitHub login and literal prefixes with your own.
 ```
 
 Subscribe without a prompt override. The filter drops a complete batch only
-if every event is a new or edited top-level comment by that login and its
-body starts with one of the supplied prefixes. A batch with a marked
-comment and an unmarked reply passes through unchanged. Thread events also
-pass through: a revision can combine comment edits with changes to the
-thread itself.
+if every new or edited top-level comment and inline reply comes from that
+login and starts with a supplied prefix. Only reply-only revisions of
+unresolved threads qualify. A single unmarked reply, root edit or resolution
+passes the entire batch through unchanged.
 
 Missing, malformed, or incomplete data passes through. Poo still suspends
 the feed if it cannot launch the command or rejects its output.

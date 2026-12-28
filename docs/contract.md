@@ -197,13 +197,16 @@ access GitHub, the store, or the feed cursor. Use `feed --include-self`
 if the selected login is the account running the feed.
 
 The command exits 0 with no stdout only when every event in a nonempty,
-complete batch is a top-level comment `initial_observation` or `revision`,
-the authors match the login case-insensitively, and each body matches
-at least one supplied rule. Supply at least one rule; all three flags can
+complete batch is a new or edited top-level comment or a reply-only
+revision of an unresolved thread. `feed --data` sets `replies_only: true`
+only when replies changed without removals or changes to the thread itself.
+Without that flag, thread events pass through. Each comment or changed
+reply must match the login case-insensitively and at least one body rule.
+Supply at least one rule; all three flags can
 be repeated or combined. Prefixes and suffixes are literal, with no whitespace
 trimming. Regex uses Go syntax and searches anywhere unless anchored.
 The command forwards all other
-inputs byte for byte, including thread events, malformed records, and
+inputs byte for byte, including malformed records and
 records over 1 MiB. It does not rewrite records or remove individual events.
 Invalid flags and I/O errors exit nonzero.
 
