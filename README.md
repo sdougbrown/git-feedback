@@ -83,8 +83,10 @@ gh alias set feedback '!exec git-feedback "$@"'
 ```
 
 The `"$@"` forwards every argument; without it `gh feedback` drops them. The
-alias requires `git-feedback` on `PATH`. Unlike `git feedback --help`,
-`gh feedback --help` reaches the tool.
+alias requires `git-feedback` on `PATH`. If a `feedback` alias already exists,
+run `gh alias delete feedback` first; `--clobber` on `gh` 2.33.0 and later
+replaces it in place. Unlike `git feedback --help`, `gh feedback --help`
+reaches the tool.
 
 ```
 git-feedback reconcile <URL> [--head <SHA>] [--account <LOGIN>] [--state-dir <DIR>] [--json]
