@@ -441,6 +441,17 @@ func TestSelfReplyAfterReappearanceFiltered(t *testing.T) {
 	if deliveredUnderExclude(t, st, "t1") {
 		t.Error("reappearance self-reply revision delivered under ExcludeAuthor, want filtered")
 	}
+	var streamID int64
+	if err := st.db.QueryRow(`SELECT stream_id FROM snapshots WHERE id = ?`, parseSnapshotSeq(rev.SnapshotID)).Scan(&streamID); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := st.feedObject(context.Background(), streamID, rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.(*FeedThread).RepliesOnly {
+		t.Error("feed marked a reappearing thread as replies only")
+	}
 }
 
 // TestSelfReplyEditFiltered verifies that editing one's own reply is

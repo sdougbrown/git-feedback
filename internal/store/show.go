@@ -119,13 +119,13 @@ func (s *Store) feedObject(ctx context.Context, streamID int64, ev Event) (any, 
 	}
 	result := &FeedThread{Thread: thread}
 	if ev.Kind == KindRevision {
-		prior, found, err := findPriorThread(ctx, s.db, streamID, snapSeq, thread.ID)
-		if err != nil || !found {
+		prior, immediate, err := findPriorThread(ctx, s.db, streamID, snapSeq, thread.ID)
+		if err != nil || prior == nil {
 			return nil, &Error{Code: CodeStore, Message: "prior thread unavailable"}
 		}
 		changes, removed := threadCommentChanges(prior.Comments, thread.Comments)
 		prior.Comments = thread.Comments
-		result.RepliesOnly = !removed && len(changes) > 0 && reflect.DeepEqual(prior, *thread)
+		result.RepliesOnly = immediate && !removed && len(changes) > 0 && reflect.DeepEqual(prior, thread)
 		thread.Comments = changes
 		if prior.Body == thread.Body && prior.Author == thread.Author {
 			thread.Body = ""

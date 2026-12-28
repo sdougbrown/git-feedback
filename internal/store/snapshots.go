@@ -538,8 +538,8 @@ func revisionAuthor(ctx context.Context, tx *sql.Tx, streamID, beforeSeq int64, 
 	if o.kind != forge.KindThread {
 		return o.author
 	}
-	prior, ok, err := findPriorThread(ctx, tx, streamID, beforeSeq, o.id)
-	if err != nil || !ok {
+	prior, _, err := findPriorThread(ctx, tx, streamID, beforeSeq, o.id)
+	if err != nil || prior == nil {
 		return o.author
 	}
 	if prior.Author != cur.Author || prior.Body != cur.Body || prior.Path != cur.Path {
@@ -560,33 +560,36 @@ func revisionAuthor(ctx context.Context, tx *sql.Tx, streamID, beforeSeq int64, 
 // findPriorThread returns the thread with the given ID as it appeared in the
 // most recent retained snapshot before beforeSeq, walking back past any
 // snapshots that lack it (a reappearance after not_observed). A corrupt body
-// stops the walk as an uncertainty, reported as not found.
+// stops the walk as an uncertainty, reported as not found. The boolean
+// reports whether the immediately preceding snapshot contained the thread.
 func findPriorThread(ctx context.Context, tx interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, streamID, beforeSeq int64, threadID string) (forge.Thread, bool, error) {
+}, streamID, beforeSeq int64, threadID string) (*forge.Thread, bool, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT body FROM snapshots WHERE stream_id = ? AND id < ? ORDER BY id DESC`,
 		streamID, beforeSeq)
 	if err != nil {
-		return forge.Thread{}, false, err
+		return nil, false, err
 	}
 	defer rows.Close()
+	immediate := true
 	for rows.Next() {
 		var body string
 		if err := rows.Scan(&body); err != nil {
-			return forge.Thread{}, false, err
+			return nil, false, err
 		}
 		var snap forge.Snapshot
 		if err := json.Unmarshal([]byte(body), &snap); err != nil {
-			return forge.Thread{}, false, nil
+			return nil, false, nil
 		}
 		for _, t := range snap.Threads {
 			if t.ID == threadID {
-				return t, true, rows.Err()
+				return &t, immediate, rows.Err()
 			}
 		}
+		immediate = false
 	}
-	return forge.Thread{}, false, rows.Err()
+	return nil, false, rows.Err()
 }
 
 // threadCommentChanges diffs a thread's comments against their prior state
