@@ -88,7 +88,7 @@ func publishThreadDelta(t *testing.T, env []string, dir, author string) {
 // republishes it under the same head. The delta is exactly one thread
 // revision — no head_changed or not_observed side events — so feed
 // assertions count what they mean to count.
-func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64, body, author string) {
+func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64, body, author string, edits ...func(*forge.Thread)) {
 	t.Helper()
 	baseline := runOK(t, env, 60*time.Second, append([]string{"baseline", testURL, "--json"}, stateArg(dir)...)...)
 	var sum struct {
@@ -117,6 +117,9 @@ func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64
 		ID: id, DatabaseID: dbid, URL: testURL + "#discussion_" + id,
 		Author: author, Body: body, CreatedAt: time.Now().UTC(),
 	})
+	for _, edit := range edits {
+		edit(&export.Threads[0])
+	}
 	target, err := github.ParseTarget(testURL)
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +140,32 @@ func publishThreadComment(t *testing.T, env []string, dir, id string, dbid int64
 		},
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFilterPreservesMixedThreadChanges(t *testing.T) {
+	for name, edit := range map[string]func(*forge.Thread){
+		"path":    func(th *forge.Thread) { th.Path = "moved.go" },
+		"removal": func(th *forge.Thread) { th.Comments = th.Comments[1:] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			stub := newStub(t)
+			env := feedEnv(fakeGHPath(t), stub.srv.URL)
+			dir := testState(t)
+			seedPublished(t, env, dir)
+			publishThreadComment(t, env, dir, "TC2", 2, "earlier", "rev")
+			runFeed(t, env, dir, "--timeout", "1s")
+			publishThreadComment(t, env, dir, "TC3", 3, "bot: fixed", "agent", edit)
+			out := runFeed(t, env, dir, "--timeout", "3s", "--debounce", "200ms", "--data")
+			if !strings.Contains(out, "bot: fixed") {
+				t.Fatalf("missing marked reply: %s", out)
+			}
+			cmd := exec.CommandContext(t.Context(), filepath.Join(repoRoot, "bin", "git-feedback-test"), "filter", "--author", "agent", "--body-prefix", "bot:")
+			cmd.Stdin = strings.NewReader(out)
+			if got, err := cmd.Output(); err != nil || string(got) != out {
+				t.Fatalf("filter: %v, got %q, want %q", err, got, out)
+			}
+		})
 	}
 }
 
